@@ -133,7 +133,7 @@ export default function MarkAttendanceScreen() {
         if (diffMins < 10) {
           const remaining = 10 - diffMins;
           setBufferError(
-            `10-Minute Buffer Required: Activated (${diffMins} mins ago). Please wait ${remaining} more mins to deactivate.`
+            `10-Minute Buffer Required: Started (${diffMins} mins ago). Please wait ${remaining} more mins to stop.`
           );
         } else {
           setBufferError(null);
@@ -158,7 +158,7 @@ export default function MarkAttendanceScreen() {
         setAlertInfo({
           visible: true,
           title: t('profile_photo_required_title') || 'Profile Photo Required',
-          message: t('profile_photo_required_desc') || 'Profile photo is not uploaded. You must upload your profile photo first in Settings before activating your duty session.',
+          message: t('profile_photo_required_desc') || 'Profile photo is not uploaded. You must upload your profile photo first in Settings before starting your session.',
           type: 'error',
           confirmText: t('upload_photo') || 'Upload Photo',
           onConfirm: () => {
@@ -280,9 +280,9 @@ export default function MarkAttendanceScreen() {
         setAlertInfo({
           visible: true,
           title: t('site_checkout_required_title') || 'Site Check-Out Required',
-          message: `${t('site_checkout_required_msg', { site: activeSiteSession.site_name || 'Site Visit' })}\n\nDo you want to automatically check out from this site visit and deactivate duty now?`,
+          message: `${t('site_checkout_required_msg', { site: activeSiteSession.site_name || 'Site Visit' })}\n\nDo you want to automatically check out from this site visit and stop session now?`,
           type: 'error',
-          confirmText: 'Check-Out & Deactivate',
+          confirmText: 'Check-Out & Stop',
           onConfirm: async () => {
             setAlertInfo((prev) => ({ ...prev, visible: false }));
             try {
@@ -536,7 +536,7 @@ export default function MarkAttendanceScreen() {
         reloadLiveCamera();
         setAlertInfo({
           visible: true,
-          title: t('duty_status') || 'Duty Status Notice',
+          title: t('duty_status') || 'Session Status Notice',
           message: res?.message || t('network_error'),
           type: 'error',
         });
@@ -688,7 +688,7 @@ export default function MarkAttendanceScreen() {
                 <View style={styles.verifyingOverlay}>
                   <ActivityIndicator size="large" color="#FFFFFF" />
                   <Text style={styles.verifyingOverlayText}>
-                    {isVerifyingPhoto ? 'Verifying Face Identity...' : isOfficerActive ? 'Deactivating...' : 'Activating...'}
+                    {isVerifyingPhoto ? 'Verifying Face Identity...' : isOfficerActive ? 'Stopping...' : 'Starting...'}
                   </Text>
                 </View>
               )}

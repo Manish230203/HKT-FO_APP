@@ -54,6 +54,7 @@ export interface TourItem {
   tour_oid: number;
   title: string;
   description?: string;
+  category?: string;
   site_id?: number;
   site_name?: string;
   custom_visit_id?: number;

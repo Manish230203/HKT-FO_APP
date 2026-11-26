@@ -6,6 +6,7 @@ import { AuthProvider, useAuth } from '../context/AuthContext';
 import { AttendanceProvider } from '../context/AttendanceContext';
 import { LanguageProvider } from '../context/LanguageContext';
 import { ThemeProvider, useTheme } from '../context/ThemeContext';
+import { AlertProvider } from '../context/AlertContext';
 import LocationGuard from '../components/LocationGuard';
 import NetworkGuard from '../components/NetworkGuard';
 
@@ -160,9 +161,11 @@ export default function RootLayout() {
         <AttendanceProvider>
           <LanguageProvider>
             <ThemeProvider>
-              <NetworkGuard>
-                <ThemedNavigation />
-              </NetworkGuard>
+              <AlertProvider>
+                <NetworkGuard>
+                  <ThemedNavigation />
+                </NetworkGuard>
+              </AlertProvider>
             </ThemeProvider>
           </LanguageProvider>
         </AttendanceProvider>

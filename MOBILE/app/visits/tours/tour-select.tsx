@@ -29,6 +29,7 @@ import {
 } from 'lucide-react-native';
 import { useTheme } from '../../../context/ThemeContext';
 import { useLanguage } from '../../../context/LanguageContext';
+import { CustomAlertModal } from '../../../components/ui/CustomAlertModal';
 import {
   getQuickLocation,
   TourItem,
@@ -72,6 +73,26 @@ export default function TourSelectScreen() {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [activeDrafts, setActiveDrafts] = useState<Record<number, TourDraft>>({});
   const [startingTourOid, setStartingTourOid] = useState<number | null>(null);
+
+  const [activeTourAlert, setActiveTourAlert] = useState<{
+    visible: boolean;
+    tourTitle: string;
+    ongoingTour: TourDraft | null;
+  }>({
+    visible: false,
+    tourTitle: '',
+    ongoingTour: null,
+  });
+
+  const [errorAlert, setErrorAlert] = useState<{
+    visible: boolean;
+    title: string;
+    message: string;
+  }>({
+    visible: false,
+    title: '',
+    message: '',
+  });
 
   const loadData = useCallback(async () => {
     try {
@@ -161,13 +182,26 @@ export default function TourSelectScreen() {
         return;
       }
 
+      // Restrict starting a new tour if another tour is already ongoing and has not been checked out
+      const allDrafts = await getActiveTourDrafts();
+      const ongoingTour = allDrafts.find((d) => d.sync_status === 'in_progress' && d.tour_oid !== tour.tour_oid);
+      if (ongoingTour) {
+        setActiveTourAlert({
+          visible: true,
+          tourTitle: ongoingTour.tour_title || 'Ongoing Tour',
+          ongoingTour: ongoingTour,
+        });
+        return;
+      }
+
       // Fetch Blueprint
       const blueprint = await getTourBlueprint(tour.tour_oid, effectiveSiteId, customVisitId);
       if (!blueprint || blueprint.checkpoints.length === 0) {
-        Alert.alert(
-          t('error') || 'Error',
-          t('failed_load_checkpoints') || 'Failed to load tour checkpoints and questions. Please check network connection.'
-        );
+        setErrorAlert({
+          visible: true,
+          title: t('error') || 'Error',
+          message: t('failed_load_checkpoints') || 'Failed to load tour checkpoints and questions. Please check network connection.',
+        });
         return;
       }
 
@@ -250,7 +284,11 @@ export default function TourSelectScreen() {
       });
     } catch (e: any) {
       console.error('Error starting tour:', e);
-      Alert.alert(t('error') || 'Error', e?.message || 'Unable to start tour');
+      setErrorAlert({
+        visible: true,
+        title: t('error') || 'Error',
+        message: e?.message || 'Unable to start tour',
+      });
     } finally {
       setStartingTourOid(null);
     }
@@ -277,12 +315,12 @@ export default function TourSelectScreen() {
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
           <Text style={[styles.headerTitle, { color: '#3B82F6' }]}>
-            {isGlobalTourView ? 'Patrolling Tours' : 'Site Patrolling Tours'}
+            Tours
           </Text>
           <Text style={[styles.headerSubtitle, { color: subTextColor }]}>
             {isGlobalTourView
-              ? 'Browse & execute all tours configured in database'
-              : 'Select an assigned checkpoint checklist tour'}
+              ? 'Browse & execute tours configured in database'
+              : 'Select an assigned tour'}
           </Text>
         </View>
       </View>
@@ -333,7 +371,7 @@ export default function TourSelectScreen() {
         {/* Section Title */}
         <View style={styles.sectionHeader}>
           <Text style={[styles.sectionTitle, { color: textColor }]}>
-            {isGlobalTourView ? 'All Database Tours' : 'Available Tours'}
+            Available Tours
           </Text>
           <Text style={[styles.sectionCount, { color: '#3B82F6' }]}>
             {filteredTours.length} {filteredTours.length === 1 ? 'Tour' : 'Tours'}
@@ -354,8 +392,8 @@ export default function TourSelectScreen() {
             <Text style={[styles.emptyTitle, { color: textColor }]}>No Tours Found</Text>
             <Text style={[styles.emptyDesc, { color: subTextColor }]}>
               {isGlobalTourView
-                ? (searchQuery ? 'No tours match your search query.' : 'There are no patrolling tours present in the database.')
-                : `There are no patrolling tours assigned to ${siteName} at this time.`}
+                ? (searchQuery ? 'No tours match your search query.' : 'There are no tours present in the database.')
+                : `There are no tours assigned to ${siteName} at this time.`}
             </Text>
           </View>
         ) : (
@@ -371,55 +409,56 @@ export default function TourSelectScreen() {
                   styles.tourCard,
                   {
                     backgroundColor: cardBg,
-                    borderColor: hasActiveDraft ? '#3B82F6' : cardBorder,
+                    borderColor: hasActiveDraft ? '#EAB308' : cardBorder,
                   },
                 ]}
               >
-                <View style={styles.tourCardTopRow}>
-                  <View style={styles.tourIconCircle}>
-                    <Compass color="#3B82F6" size={24} />
-                  </View>
-                  <View style={{ flex: 1, marginLeft: 12 }}>
-                    <Text style={[styles.tourTitle, { color: textColor }]}>{tour.title}</Text>
-                    {tour.description ? (
-                      <Text style={[styles.tourDesc, { color: subTextColor }]}>{tour.description}</Text>
-                    ) : null}
-                  </View>
+                {/* Category Banner at Top-Right Corner */}
+                <View
+                  style={[
+                    styles.categoryBanner,
+                    {
+                      backgroundColor: isDark ? 'rgba(59, 130, 246, 0.18)' : '#EFF6FF',
+                      borderColor: isDark ? 'rgba(59, 130, 246, 0.35)' : '#BFDBFE',
+                    },
+                  ]}
+                >
+                  <Shield size={11} color={isDark ? '#60A5FA' : '#2563EB'} style={{ marginRight: 4 }} />
+                  <Text style={[styles.categoryBannerText, { color: isDark ? '#60A5FA' : '#2563EB' }]}>
+                    {(tour.category || 'Security').toUpperCase()}
+                  </Text>
                 </View>
 
-                {/* Site & Client Tag if viewing globally or assigned */}
-                {(tour.site_name || tour.client_name) && (
-                  <View style={[styles.tourSiteBadge, { backgroundColor: isDark ? 'rgba(59, 130, 246, 0.12)' : '#EFF6FF' }]}>
-                    <Building2 color="#3B82F6" size={13} style={{ marginRight: 6 }} />
-                    <Text style={[styles.tourSiteBadgeText, { color: isDark ? '#93C5FD' : '#1D4ED8' }]} numberOfLines={1}>
-                      {tour.site_name || 'Site'}{tour.client_name ? ` • ${tour.client_name}` : ''}
-                    </Text>
+                {/* Tour Name + Location (Client Name | Site Name) */}
+                <View style={styles.tourCardTopRow}>
+                  <View
+                    style={[
+                      styles.tourIconCircle,
+                      hasActiveDraft && { backgroundColor: isDark ? 'rgba(234, 179, 8, 0.18)' : '#FEF9C3' },
+                    ]}
+                  >
+                    <Compass color={hasActiveDraft ? '#EAB308' : '#3B82F6'} size={24} />
                   </View>
-                )}
+                  <View style={styles.tourTitleContainer}>
+                    <Text style={[styles.tourTitle, { color: textColor }]} numberOfLines={2}>
+                      {tour.title}
+                    </Text>
 
-                {/* Tour Meta Info */}
-                <View style={styles.metaRow}>
-                  <View style={styles.metaItem}>
-                    <Layers color="#3B82F6" size={14} />
-                    <Text style={[styles.metaText, { color: textColor }]}>
-                      {tour.total_checkpoints} {tour.total_checkpoints === 1 ? 'Checkpoint' : 'Checkpoints'}
-                    </Text>
+                    {/* Client Name | Site Name separated by pipe '|' */}
+                    {(() => {
+                      const client = tour.client_name ? String(tour.client_name).trim() : '';
+                      const site = tour.site_name ? String(tour.site_name).trim() : '';
+                      const locationText = client && site
+                        ? `${client} | ${site}`
+                        : client || site || 'Assigned Site';
+
+                      return (
+                        <Text style={[styles.tourLocationText, { color: subTextColor }]} numberOfLines={2}>
+                          {locationText}
+                        </Text>
+                      );
+                    })()}
                   </View>
-                  <View style={styles.metaDivider} />
-                  <View style={styles.metaItem}>
-                    <Clock color="#F59E0B" size={14} />
-                    <Text style={[styles.metaText, { color: textColor }]}>
-                      ~{tour.estimated_duration_minutes} mins
-                    </Text>
-                  </View>
-                  {tour.is_mandatory && (
-                    <>
-                      <View style={styles.metaDivider} />
-                      <View style={styles.mandatoryBadge}>
-                        <Text style={styles.mandatoryText}>MANDATORY</Text>
-                      </View>
-                    </>
-                  )}
                 </View>
 
                 {/* Start / Resume Action Button */}
@@ -430,21 +469,23 @@ export default function TourSelectScreen() {
                   style={[
                     styles.actionBtn,
                     {
-                      backgroundColor: hasActiveDraft ? '#2563EB' : '#3B82F6',
+                      backgroundColor: hasActiveDraft ? '#EAB308' : '#3B82F6',
                     },
                   ]}
                 >
                   {isStarting ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
+                    <ActivityIndicator size="small" color={hasActiveDraft ? '#0F172A' : '#FFFFFF'} />
                   ) : hasActiveDraft ? (
                     <>
-                      <RotateCcw color="#FFFFFF" size={18} />
-                      <Text style={styles.actionBtnText}>Resume Tour In Progress</Text>
+                      <RotateCcw color="#0F172A" size={18} strokeWidth={2.5} />
+                      <Text style={[styles.actionBtnText, { color: '#0F172A', fontWeight: '800' }]}>
+                        Resume Tour In Progress
+                      </Text>
                     </>
                   ) : (
                     <>
                       <Play color="#FFFFFF" size={18} />
-                      <Text style={styles.actionBtnText}>Start Tour Checklist</Text>
+                      <Text style={styles.actionBtnText}>Start Tour</Text>
                     </>
                   )}
                 </TouchableOpacity>
@@ -453,6 +494,44 @@ export default function TourSelectScreen() {
           })
         )}
       </ScrollView>
+
+      {/* Active Tour in Progress Alert Modal */}
+      <CustomAlertModal
+        visible={activeTourAlert.visible}
+        title="Active Tour in Progress"
+        message={`Tour "${activeTourAlert.tourTitle}" is currently in progress and has not been checked out.\n\nYou cannot start a new tour until you check out or complete the ongoing tour.`}
+        confirmText="Go to Ongoing Tour"
+        cancelText="Cancel"
+        buttonLayout="column"
+        onClose={() => setActiveTourAlert({ visible: false, tourTitle: '', ongoingTour: null })}
+        onConfirm={() => {
+          const ongoing = activeTourAlert.ongoingTour;
+          setActiveTourAlert({ visible: false, tourTitle: '', ongoingTour: null });
+          if (ongoing) {
+            router.push({
+              pathname: '/visits/tours/tour-execute',
+              params: {
+                executionUuid: ongoing.execution_uuid,
+                tourOid: String(ongoing.tour_oid),
+                siteId: ongoing.site_id ? String(ongoing.site_id) : '',
+                siteName: encodeURIComponent(ongoing.site_name || 'Site Location'),
+                customVisitId: ongoing.custom_visit_id ? String(ongoing.custom_visit_id) : '',
+                clientName: encodeURIComponent(ongoing.client_name || ''),
+                sessionId: ongoing.session_id ? String(ongoing.session_id) : '',
+              },
+            });
+          }
+        }}
+      />
+
+      {/* General Error Alert Modal */}
+      <CustomAlertModal
+        visible={errorAlert.visible}
+        title={errorAlert.title}
+        message={errorAlert.message}
+        type="error"
+        onClose={() => setErrorAlert({ visible: false, title: '', message: '' })}
+      />
     </SafeAreaView>
   );
 }
@@ -583,7 +662,26 @@ const styles = StyleSheet.create({
     padding: 16,
     borderRadius: 16,
     borderWidth: 1.5,
-    gap: 12,
+    gap: 14,
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  categoryBanner: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 3.5,
+    borderRadius: 6,
+    borderWidth: 1,
+    zIndex: 2,
+  },
+  categoryBannerText: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    letterSpacing: 0.6,
   },
   tourCardTopRow: {
     flexDirection: 'row',
@@ -597,45 +695,20 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
+  tourTitleContainer: {
+    flex: 1,
+    marginLeft: 12,
+    marginRight: 85,
+  },
   tourTitle: {
     fontSize: 16,
     fontWeight: '700',
   },
-  tourDesc: {
-    fontSize: 12,
-    marginTop: 2,
-    lineHeight: 16,
-  },
-  metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  metaItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  metaText: {
-    fontSize: 12,
+  tourLocationText: {
+    fontSize: 12.5,
     fontWeight: '600',
-  },
-  metaDivider: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: '#64748B',
-  },
-  mandatoryBadge: {
-    backgroundColor: 'rgba(239, 68, 68, 0.15)',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
-  mandatoryText: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: '#EF4444',
+    marginTop: 3,
+    lineHeight: 17,
   },
   actionBtn: {
     flexDirection: 'row',
@@ -644,7 +717,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderRadius: 12,
     gap: 8,
-    marginTop: 4,
+    marginTop: 2,
   },
   actionBtnText: {
     color: '#FFFFFF',

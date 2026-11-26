@@ -449,11 +449,11 @@ export default function VisitsScreen() {
     // 1. Enforce active requirement
     if (!isOfficerActive) {
       Alert.alert(
-        'Duty Session Inactive',
-        'You are currently OFF DUTY. You must first activate your session in Attendance before checking in to this site.',
+        'Session Stopped',
+        'Your session is currently stopped. You must first start your session in Attendance before checking in to this site.',
         [
           { text: 'Cancel', style: 'cancel' },
-          { text: 'Activate Session', onPress: () => router.push('/mark-attendance') }
+          { text: 'Start Session', onPress: () => router.push('/mark-attendance') }
         ]
       );
       return;
@@ -1155,7 +1155,7 @@ export default function VisitsScreen() {
         </TouchableOpacity>
         <View style={styles.headerTextCol}>
           <Text style={styles.headerTitle}>
-            {activeTab === 'pending' ? t('pending_visits') : t('completed_visits')}
+            {activeTab === 'pending' ? (t('planned_visits') || 'Planned Visits') : t('completed_visits')}
           </Text>
           <Text style={styles.headerSub}>
             {activeTab === 'pending'
@@ -1225,7 +1225,7 @@ export default function VisitsScreen() {
                   if (!hasProfilePhoto) {
                     Alert.alert(
                       'Profile Photo Required',
-                      'Please upload your profile photo first in Settings before activating your duty session.',
+                      'Please upload your profile photo first in Settings before starting your session.',
                       [
                         { text: 'Cancel', style: 'cancel' },
                         { text: 'Upload Photo', onPress: () => router.push({ pathname: '/settings', params: { autoUpload: 'true' } }) },
@@ -1474,7 +1474,7 @@ export default function VisitsScreen() {
                             if (!hasProfilePhoto) {
                               Alert.alert(
                                 'Profile Photo Required',
-                                'Please upload your profile photo first in Settings before activating your duty session.',
+                                'Please upload your profile photo first in Settings before starting your session.',
                                 [
                                   { text: 'Cancel', style: 'cancel' },
                                   { text: 'Upload Photo', onPress: () => router.push({ pathname: '/settings', params: { autoUpload: 'true' } }) },
@@ -1483,18 +1483,18 @@ export default function VisitsScreen() {
                               return;
                             }
                             Alert.alert(
-                              'Duty Session Inactive',
-                              'You are currently OFF DUTY. You must first activate your session in Attendance before checking in to this site.',
+                              'Session Stopped',
+                              'Your session is currently stopped. You must first start your session in Attendance before checking in to this site.',
                               [
                                 { text: 'Cancel', style: 'cancel' },
-                                { text: 'Activate Session', onPress: () => router.push('/mark-attendance') },
+                                { text: 'Start Session', onPress: () => router.push('/mark-attendance') },
                               ]
                             );
                           }}
                         >
                           <AlertCircle color="#EF4444" size={13} style={{ marginRight: 4 }} />
                           <Text style={[styles.startBtnText, { color: '#EF4444', fontWeight: '800' }]}>
-                            Activate First
+                            Start First
                           </Text>
                         </TouchableOpacity>
                       ) : (
@@ -3230,73 +3230,79 @@ const getStyles = (colors: any, isDark: boolean) => StyleSheet.create({
   // Active Visit Enforcer Modal Styles
   enforcerModalOverlay: {
     flex: 1,
-    backgroundColor: colors.modalOverlay,
+    backgroundColor: isDark ? 'rgba(0, 0, 0, 0.82)' : 'rgba(0, 0, 0, 0.60)',
     justifyContent: 'center',
     alignItems: 'center',
-    paddingHorizontal: 20,
+    padding: 24,
   },
   enforcerModalCard: {
     width: '100%',
-    backgroundColor: colors.card,
-    borderRadius: 20,
+    maxWidth: 360,
+    backgroundColor: isDark ? '#0B132B' : '#FFFFFF',
+    borderRadius: 22,
     borderWidth: 1.5,
-    borderColor: '#EF4444',
-    padding: 24,
+    borderColor: isDark ? 'rgba(255, 255, 255, 0.14)' : '#E2E8F0',
+    padding: 22,
     alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.45,
+    shadowRadius: 20,
     elevation: 10,
   },
   enforcerIconBox: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
+    width: 64,
+    height: 64,
+    borderRadius: 32,
     backgroundColor: 'rgba(239, 68, 68, 0.15)',
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 16,
+    marginBottom: 14,
   },
   enforcerTitle: {
-    fontSize: 18,
+    fontSize: 19,
     fontWeight: '800',
-    color: colors.text,
-    marginBottom: 10,
+    color: isDark ? '#FFFFFF' : '#0F172A',
+    marginBottom: 12,
     textAlign: 'center',
+    letterSpacing: 0.2,
   },
   enforcerMessage: {
-    fontSize: 14,
-    color: colors.textSecondary,
+    fontSize: 14.5,
+    color: isDark ? '#CBD5E1' : '#334155',
     textAlign: 'center',
-    lineHeight: 20,
-    marginBottom: 24,
+    lineHeight: 22,
+    marginBottom: 22,
   },
   enforcerCheckoutBtn: {
     width: '100%',
-    height: 50,
+    paddingVertical: 13,
     backgroundColor: '#EF4444',
-    borderRadius: 12,
+    borderRadius: 14,
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 10,
   },
   enforcerCheckoutBtnText: {
-    fontSize: 14,
-    fontWeight: '800',
+    fontSize: 15,
+    fontWeight: '700',
     color: '#FFFFFF',
   },
   enforcerCancelBtn: {
     width: '100%',
-    height: 44,
-    backgroundColor: 'transparent',
-    borderRadius: 12,
+    paddingVertical: 13,
+    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9',
+    borderRadius: 14,
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#CBD5E1',
   },
   enforcerCancelBtnText: {
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: '600',
-    color: colors.textSecondary,
+    color: isDark ? '#E2E8F0' : '#475569',
   },
   // Inactive Warning Card Styles
   inactiveWarningCard: {

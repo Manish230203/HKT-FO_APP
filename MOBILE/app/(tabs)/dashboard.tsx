@@ -78,7 +78,7 @@ export default function DashboardScreen() {
     (profileData && profileData.profile_photo && String(profileData.profile_photo).trim().length > 0 && String(profileData.profile_photo) !== 'null')
   );
 
-  const showProfilePhotoRequiredWarning = (actionDesc: string = 'activating duty session') => {
+  const showProfilePhotoRequiredWarning = (actionDesc: string = 'starting your session') => {
     Alert.alert(
       t('profile_photo_required_title') || 'Profile Photo Required',
       t('profile_photo_required_desc') || `Profile photo is not uploaded. You must upload your profile photo first before ${actionDesc}.`,
@@ -101,11 +101,11 @@ export default function DashboardScreen() {
 
     if (!isCheckedIn) {
       Alert.alert(
-        'Active Status Required',
-        `You are currently INACTIVE. Please activate your session before ${actionName}.`,
+        'Session Stopped',
+        `You are currently STOPPED. Please start your session before ${actionName}.`,
         [
           { text: 'Cancel', style: 'cancel' },
-          { text: 'Activate', onPress: () => handleDutyCardPress() }
+          { text: 'Start', onPress: () => handleDutyCardPress() }
         ]
       );
       return false;
@@ -117,7 +117,7 @@ export default function DashboardScreen() {
   const handleDutyCardPress = () => {
     if (!isCheckedIn) {
       if (!hasProfilePhoto) {
-        showProfilePhotoRequiredWarning('activating your session');
+        showProfilePhotoRequiredWarning('starting your session');
         return;
       }
       router.push('/mark-attendance');
@@ -807,7 +807,7 @@ export default function DashboardScreen() {
                     { color: '#10B981' },
                   ]}
                 >
-                  {t('active') || 'ACTIVE'}
+                  {t('active') || 'STARTED'}
                 </Text>
               </View>
             ) : (
@@ -818,19 +818,19 @@ export default function DashboardScreen() {
               >
                 <Power color="#FFFFFF" size={14} strokeWidth={2.5} style={{ marginRight: 5 }} />
                 <Text style={styles.activateDutyButtonText}>
-                  {t('activate_caps') || 'ACTIVATE'}
+                  {t('activate_caps') || 'START'}
                 </Text>
               </TouchableOpacity>
             )}
           </View>
         </TouchableOpacity>
 
-        {/* 5. CLIENT VISITS CARD */}
+        {/* 5. CREATE VISITS CARD */}
         <View style={[styles.standardCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <Text style={[styles.sectionTitle, { color: colors.primary }]}>{t('client_visits').toUpperCase()}</Text>
+          <Text style={[styles.sectionTitle, { color: colors.primary }]}>{(t('create_visits') || 'CREATE VISITS').toUpperCase()}</Text>
 
           <View style={styles.gridItemsRow}>
-            {/* Existing Client Visit */}
+            {/* Existing Client Visit -> Clients */}
             <TouchableOpacity
               activeOpacity={0.85}
               onPress={() => {
@@ -843,9 +843,9 @@ export default function DashboardScreen() {
               style={styles.gridItem}
             >
               <View style={[styles.gridIconCircle, { backgroundColor: colors.gridIconBg, borderColor: colors.gridIconBorder }]}>
-                <Building2 color="#3B82F6" size={28} />
+                <Building2 color="#3B82F6" size={26} />
               </View>
-              <Text style={[styles.gridItemLabel, { color: colors.text }]}>{t('existing_client')}</Text>
+              <Text style={[styles.gridItemLabel, { color: colors.text }]}>{t('clients') || 'Clients'}</Text>
             </TouchableOpacity>
 
             {/* New Client Visit */}
@@ -859,35 +859,22 @@ export default function DashboardScreen() {
               style={styles.gridItem}
             >
               <View style={[styles.gridIconCircle, { backgroundColor: colors.gridIconBg, borderColor: colors.gridIconBorder }]}>
-                <UserPlus color="#10B981" size={28} />
+                <UserPlus color="#10B981" size={26} />
               </View>
               <Text style={[styles.gridItemLabel, { color: colors.text }]}>{t('new_client')}</Text>
             </TouchableOpacity>
 
-            {/* Tours */}
-            <TouchableOpacity
-              activeOpacity={0.85}
-              onPress={() => {
-                if (!checkDutyAccess('viewing patrolling tours')) return;
-                router.push('/visits/tours/tour-select');
-              }}
-              style={styles.gridItem}
-            >
-              <View style={[styles.gridIconCircle, { backgroundColor: colors.gridIconBg, borderColor: colors.gridIconBorder }]}>
-                <Compass color="#8B5CF6" size={28} />
-              </View>
-              <Text style={[styles.gridItemLabel, { color: colors.text }]}>Tours</Text>
-            </TouchableOpacity>
-
+            {/* Empty Slot 3 for Left-Aligned 3-Column Grid */}
+            <View style={styles.gridItem} />
           </View>
         </View>
 
-        {/* 5. OFFICER VISITS SECTION (CENTER ALIGNED) */}
+        {/* 5. VISITS SECTION */}
         <View style={[styles.standardCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <Text style={[styles.sectionTitle, { color: colors.primary }]}>{t('field_officer_visits').toUpperCase()}</Text>
+          <Text style={[styles.sectionTitle, { color: colors.primary }]}>{(t('visits') || 'VISITS').toUpperCase()}</Text>
 
           <View style={styles.gridItemsRow}>
-            {/* Pending Visits */}
+            {/* Planned Visits */}
             <TouchableOpacity
               activeOpacity={0.85}
               onPress={() => {
@@ -898,7 +885,7 @@ export default function DashboardScreen() {
             >
               <View style={styles.gridIconCircleWrapper}>
                 <View style={[styles.gridIconCircle, { backgroundColor: colors.gridIconBg, borderColor: colors.gridIconBorder }]}>
-                  <Clock color="#3B82F6" size={30} />
+                  <Clock color="#3B82F6" size={26} />
                 </View>
                 {onlyPendingPlannedVisits.length > 0 && (
                   <View style={styles.countBadge}>
@@ -906,7 +893,7 @@ export default function DashboardScreen() {
                   </View>
                 )}
               </View>
-              <Text style={[styles.gridItemLabel, { color: colors.text }]}>{t('pending_visits')}</Text>
+              <Text style={[styles.gridItemLabel, { color: colors.text }]}>{t('planned_visits') || 'Planned Visits'}</Text>
             </TouchableOpacity>
 
             {/* Completed Visits */}
@@ -917,17 +904,32 @@ export default function DashboardScreen() {
             >
               <View style={styles.gridIconCircleWrapper}>
                 <View style={[styles.gridIconCircle, { backgroundColor: colors.gridIconBg, borderColor: colors.gridIconBorder }]}>
-                  <CheckCircle2 color="#10B981" size={30} />
+                  <CheckCircle2 color="#10B981" size={26} />
                 </View>
               </View>
               <Text style={[styles.gridItemLabel, { color: colors.text }]}>{t('completed_visits')}</Text>
+            </TouchableOpacity>
+
+            {/* Tours (Shifted from Client Visits to Visits card) */}
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => {
+                if (!checkDutyAccess('viewing patrolling tours')) return;
+                router.push('/visits/tours/tour-select');
+              }}
+              style={styles.gridItem}
+            >
+              <View style={[styles.gridIconCircle, { backgroundColor: colors.gridIconBg, borderColor: colors.gridIconBorder }]}>
+                <Compass color="#8B5CF6" size={26} />
+              </View>
+              <Text style={[styles.gridItemLabel, { color: colors.text }]}>{t('tours') || 'Tours'}</Text>
             </TouchableOpacity>
           </View>
         </View>
 
         {/* 6. GUARD ATTENDANCE SECTION */}
         <View style={[styles.standardCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <Text style={[styles.sectionTitle, { color: colors.primary }]}>GUARD ATTENDANCE</Text>
+          <Text style={[styles.sectionTitle, { color: colors.primary }]}>{(t('guard_attendance') || 'GUARD ATTENDANCE').toUpperCase()}</Text>
 
           <View style={styles.gridItemsRow}>
             {/* Guard Attendance Card */}
@@ -940,10 +942,14 @@ export default function DashboardScreen() {
               style={styles.gridItem}
             >
               <View style={[styles.gridIconCircle, { backgroundColor: colors.gridIconBg, borderColor: colors.gridIconBorder }]}>
-                <Shield color="#06B6D4" size={28} />
+                <Shield color="#06B6D4" size={26} />
               </View>
-              <Text style={[styles.gridItemLabel, { color: colors.text }]}>Guard Attendance</Text>
+              <Text style={[styles.gridItemLabel, { color: colors.text }]}>{t('deployment') || 'Deployment'}</Text>
             </TouchableOpacity>
+
+            {/* Empty Slots for Left-Aligned 3-Column Grid */}
+            <View style={styles.gridItem} />
+            <View style={styles.gridItem} />
           </View>
         </View>
 
@@ -1010,6 +1016,9 @@ export default function DashboardScreen() {
               </View>
               <Text style={[styles.gridItemLabel, { color: colors.text }]}>{t('settings')}</Text>
             </TouchableOpacity>
+
+            {/* Empty Slot 3 for Left-Aligned 3-Column Grid */}
+            <View style={styles.gridItem} />
           </View>
         </View>
 
@@ -1471,19 +1480,20 @@ const getStyles = (colors: any, isDark: boolean) => StyleSheet.create({
   },
   content: {
     padding: 16,
-    paddingTop: Platform.OS === 'android' ? 24 : 12,
-    paddingBottom: 40,
+    paddingTop: Platform.OS === 'android' ? 20 : 10,
+    paddingBottom: 32,
   },
 
   /* Standard Card */
   standardCard: {
     backgroundColor: colors.card,
-    borderRadius: 24,
-    padding: 20,
-    marginBottom: 16,
+    borderRadius: 20,
+    paddingVertical: 16,
+    paddingHorizontal: 16,
+    marginBottom: 12,
     borderWidth: 1,
     borderColor: colors.border,
-    alignItems: 'center',
+    alignItems: 'stretch',
   },
 
   /* Header Card Details */
@@ -1499,19 +1509,19 @@ const getStyles = (colors: any, isDark: boolean) => StyleSheet.create({
     flex: 1,
   },
   avatarWrapper: {
-    width: 60,
-    height: 60,
-    borderRadius: 16,
+    width: 54,
+    height: 54,
+    borderRadius: 15,
     backgroundColor: isDark ? '#000000' : colors.surfaceSecondary,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 14,
+    marginRight: 12,
     overflow: 'hidden',
   },
   avatarImage: {
     width: '100%',
     height: '100%',
-    borderRadius: 16,
+    borderRadius: 15,
   },
   userTextCol: {
     justifyContent: 'center',
@@ -1519,33 +1529,33 @@ const getStyles = (colors: any, isDark: boolean) => StyleSheet.create({
     marginRight: 8,
   },
   greetingText: {
-    fontSize: 13,
+    fontSize: 12,
     color: colors.textSecondary,
     fontWeight: '600',
     textAlign: 'left',
   },
   userNameText: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '800',
     color: colors.text,
-    marginTop: 2,
+    marginTop: 1,
     textAlign: 'left',
   },
   empIdText: {
-    fontSize: 12,
+    fontSize: 11,
     color: colors.primary,
     fontWeight: '700',
-    marginTop: 2,
+    marginTop: 1,
     textAlign: 'left',
   },
 
   /* LOGO CONTAINER */
   companyLogoContainer: {
-    width: 90,
-    height: 60,
+    width: 82,
+    height: 52,
     alignItems: 'flex-end',
     justifyContent: 'center',
-    marginLeft: 12,
+    marginLeft: 10,
     backgroundColor: 'transparent',
   },
   companyLogoImage: {
@@ -1579,10 +1589,10 @@ const getStyles = (colors: any, isDark: boolean) => StyleSheet.create({
 
   /* Session Blue Card */
   sessionGradientCard: {
-    borderRadius: 24,
-    paddingVertical: 24,
-    paddingHorizontal: 24,
-    marginBottom: 16,
+    borderRadius: 20,
+    paddingVertical: 18,
+    paddingHorizontal: 20,
+    marginBottom: 12,
     alignItems: 'flex-start',
     justifyContent: 'center',
     position: 'relative',
@@ -1655,15 +1665,15 @@ const getStyles = (colors: any, isDark: boolean) => StyleSheet.create({
   },
   sessionStatusText: {
     color: '#FFFFFF',
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '700',
     letterSpacing: 0.3,
   },
   timerDigits: {
     color: '#FFFFFF',
-    fontSize: 54,
+    fontSize: 48,
     fontWeight: '900',
-    letterSpacing: 1.5,
+    letterSpacing: 1.3,
     marginTop: 2,
     textAlign: 'left',
   },
@@ -1671,10 +1681,10 @@ const getStyles = (colors: any, isDark: boolean) => StyleSheet.create({
   /* ATTENDANCE STATUS CARD (ACTIVE / INACTIVE) */
   attendanceStatusCard: {
     backgroundColor: colors.card,
-    borderRadius: 20,
-    paddingVertical: 16,
+    borderRadius: 18,
+    paddingVertical: 14,
     paddingHorizontal: 16,
-    marginBottom: 16,
+    marginBottom: 12,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -1694,13 +1704,13 @@ const getStyles = (colors: any, isDark: boolean) => StyleSheet.create({
     flex: 1,
   },
   attendanceIconCircle: {
-    width: 52,
-    height: 52,
-    borderRadius: 16,
+    width: 48,
+    height: 48,
+    borderRadius: 15,
     backgroundColor: isDark ? '#120D16' : '#FEE2E2',
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 14,
+    marginRight: 12,
     borderWidth: 1,
     position: 'relative',
   },
@@ -1972,9 +1982,11 @@ const getStyles = (colors: any, isDark: boolean) => StyleSheet.create({
     fontSize: 13,
     fontWeight: '800',
     color: colors.primary,
-    letterSpacing: 0.8,
-    marginBottom: 16,
-    textAlign: 'center',
+    letterSpacing: 0.7,
+    marginBottom: 12,
+    textAlign: 'left',
+    alignSelf: 'flex-start',
+    paddingLeft: 2,
   },
 
   /* UNIFIED ICON GRID ROW */
@@ -1995,9 +2007,9 @@ const getStyles = (colors: any, isDark: boolean) => StyleSheet.create({
     justifyContent: 'center',
   },
   gridIconCircle: {
-    width: 66,
-    height: 66,
-    borderRadius: 20,
+    width: 58,
+    height: 58,
+    borderRadius: 18,
     backgroundColor: isDark ? '#000000' : colors.surfaceSecondary,
     borderWidth: 1,
     borderColor: colors.border,
@@ -2010,6 +2022,7 @@ const getStyles = (colors: any, isDark: boolean) => StyleSheet.create({
     fontWeight: '600',
     color: colors.text,
     textAlign: 'center',
+    lineHeight: 15,
   },
   countBadge: {
     position: 'absolute',

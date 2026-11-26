@@ -142,7 +142,7 @@ export default function AssignedSitesScreen() {
         </View>
 
         {/* AGGREGATE SUMMARY BANNER */}
-        <View style={[styles.summaryBanner, { backgroundColor: isDark ? '#0F1A36' : '#F0FDFA', borderColor: isDark ? '#06B6D4' : '#0D9488' }]}>
+        <View style={[styles.summaryBanner, { backgroundColor: isDark ? '#0F1A36' : '#EFF6FF', borderColor: isDark ? 'rgba(59, 130, 246, 0.45)' : '#BFDBFE' }]}>
           <View style={styles.summaryBannerLeft}>
             <Text style={[styles.summaryCountText, { color: colors.text }]}>{summary.total_sites}</Text>
             <Text style={[styles.summarySubText, { color: colors.textSecondary }]}>Assigned Sites Active</Text>
@@ -152,7 +152,7 @@ export default function AssignedSitesScreen() {
             <Text style={[styles.summaryDutyText, { color: colors.text }]}>
               {summary.total_live_present ?? summary.total_present} / {summary.total_required} Live Present
             </Text>
-            <Text style={[styles.summaryDutySubText, { color: isDark ? '#38BDF8' : '#0284C7' }]}>
+            <Text style={[styles.summaryDutySubText, { color: isDark ? '#60A5FA' : '#2563EB' }]}>
               Deployed: {summary.total_deployed ?? summary.total_present} • ({summary.overall_percentage}% Present)
             </Text>
           </View>
@@ -204,32 +204,110 @@ export default function AssignedSitesScreen() {
                     Client: {item.client_name}
                   </Text>
 
-                  {/* Badges Row (Option B: Both Deployed Strength & Live Present) */}
+                  {/* Badges Row (Border-Free Metadata Boxes with Button-Matching Deployed Color) */}
                   <View style={styles.badgeRow}>
                     {/* Live Present Badge */}
-                    <View style={[styles.presentBadge, livePresent === 0 && styles.zeroPresentBadge]}>
-                      <Text style={[styles.presentBadgeText, livePresent === 0 && styles.zeroPresentBadgeText]}>
+                    <View
+                      style={[
+                        styles.presentBadge,
+                        {
+                          backgroundColor:
+                            livePresent === 0
+                              ? isDark
+                                ? 'rgba(239, 68, 68, 0.16)'
+                                : '#FEF2F2'
+                              : isDark
+                              ? 'rgba(34, 197, 94, 0.16)'
+                              : '#F0FDF4',
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.presentBadgeText,
+                          {
+                            color:
+                              livePresent === 0
+                                ? isDark
+                                  ? '#F87171'
+                                  : '#DC2626'
+                                : isDark
+                                ? '#22C55E'
+                                : '#15803D',
+                          },
+                        ]}
+                      >
                         {livePresent} / {item.required} Live Present
                       </Text>
                     </View>
 
-                    {/* Deployed Roster Strength Badge */}
-                    <View style={styles.deployedBadge}>
-                      <Text style={styles.deployedBadgeText}>
+                    {/* Deployed Roster Strength Badge - Matching Primary Button Color */}
+                    <View
+                      style={[
+                        styles.deployedBadge,
+                        {
+                          backgroundColor: isDark
+                            ? 'rgba(59, 130, 246, 0.20)'
+                            : '#EFF6FF',
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.deployedBadgeText,
+                          {
+                            color: isDark ? '#60A5FA' : '#2563EB',
+                          },
+                        ]}
+                      >
                         {deployed} Deployed
                       </Text>
                     </View>
 
                     {/* Shortage or Optimal Badge */}
                     {isOptimal ? (
-                      <View style={styles.optimalBadge}>
-                        <CheckCircle2 color="#10B981" size={12} />
-                        <Text style={styles.optimalBadgeText}>Optimal</Text>
+                      <View
+                        style={[
+                          styles.optimalBadge,
+                          {
+                            backgroundColor: isDark
+                              ? 'rgba(34, 197, 94, 0.16)'
+                              : '#F0FDF4',
+                          },
+                        ]}
+                      >
+                        <CheckCircle2 color={isDark ? '#22C55E' : '#15803D'} size={12} />
+                        <Text
+                          style={[
+                            styles.optimalBadgeText,
+                            {
+                              color: isDark ? '#22C55E' : '#15803D',
+                            },
+                          ]}
+                        >
+                          Optimal
+                        </Text>
                       </View>
                     ) : (
-                      <View style={styles.shortageBadge}>
-                        <AlertTriangle color="#F59E0B" size={12} />
-                        <Text style={styles.shortageBadgeText}>
+                      <View
+                        style={[
+                          styles.shortageBadge,
+                          {
+                            backgroundColor: isDark
+                              ? 'rgba(239, 68, 68, 0.16)'
+                              : '#FEF2F2',
+                          },
+                        ]}
+                      >
+                        <AlertTriangle color={isDark ? '#EF4444' : '#DC2626'} size={12} />
+                        <Text
+                          style={[
+                            styles.shortageBadgeText,
+                            {
+                              color: isDark ? '#EF4444' : '#DC2626',
+                            },
+                          ]}
+                        >
                           Shortage: -{item.shortage}
                         </Text>
                       </View>
@@ -425,35 +503,20 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   presentBadge: {
-    backgroundColor: 'rgba(34, 197, 94, 0.15)',
-    paddingHorizontal: 9,
-    paddingVertical: 3,
+    paddingHorizontal: 10,
+    paddingVertical: 3.5,
     borderRadius: 20,
-    borderWidth: 1,
-    borderColor: 'rgba(34, 197, 94, 0.4)',
   },
   presentBadgeText: {
-    color: '#22C55E',
     fontSize: 11,
     fontWeight: '700',
   },
-  zeroPresentBadge: {
-    backgroundColor: 'rgba(239, 68, 68, 0.12)',
-    borderColor: 'rgba(239, 68, 68, 0.35)',
-  },
-  zeroPresentBadgeText: {
-    color: '#F87171',
-  },
   deployedBadge: {
-    backgroundColor: 'rgba(0, 210, 255, 0.12)',
-    paddingHorizontal: 9,
-    paddingVertical: 3,
+    paddingHorizontal: 10,
+    paddingVertical: 3.5,
     borderRadius: 20,
-    borderWidth: 1,
-    borderColor: 'rgba(0, 210, 255, 0.35)',
   },
   deployedBadgeText: {
-    color: '#00D2FF',
     fontSize: 11,
     fontWeight: '700',
   },
@@ -461,15 +524,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: 'rgba(34, 197, 94, 0.15)',
-    paddingHorizontal: 9,
-    paddingVertical: 3,
+    paddingHorizontal: 10,
+    paddingVertical: 3.5,
     borderRadius: 20,
-    borderWidth: 1,
-    borderColor: 'rgba(34, 197, 94, 0.4)',
   },
   optimalBadgeText: {
-    color: '#22C55E',
     fontSize: 11,
     fontWeight: '700',
   },
@@ -477,15 +536,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: 'rgba(245, 158, 11, 0.15)',
-    paddingHorizontal: 9,
-    paddingVertical: 3,
+    paddingHorizontal: 10,
+    paddingVertical: 3.5,
     borderRadius: 20,
-    borderWidth: 1,
-    borderColor: 'rgba(245, 158, 11, 0.4)',
   },
   shortageBadgeText: {
-    color: '#F59E0B',
     fontSize: 11,
     fontWeight: '700',
   },

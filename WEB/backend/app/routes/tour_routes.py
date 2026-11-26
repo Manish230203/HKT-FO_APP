@@ -144,6 +144,7 @@ def get_all_database_tours(
                 "title": row[1] or f"Tour #{t_oid}",
                 "tour_code": row[2] or f"TOUR-{t_oid}",
                 "description": row[3] or "Patrolling Checkpoint Tour",
+                "category": "Security",
                 "site_id": site_id,
                 "site_name": row[7] or "All Assigned Sites",
                 "client_name": row[8] or "",
@@ -566,6 +567,22 @@ def start_tour_visit(
             "status": existing_tv[1].lower() if existing_tv[1] else "ongoing",
             "message": "Resumed existing tour visit execution"
         }
+
+    # 2. Restrict starting a new tour if another tour visit is currently IN_PROGRESS
+    active_other_tv = db.execute(
+        text("""
+            SELECT oid, tour_oid, visit_uid FROM FIELD_OFFICER_TOUR_VISITS 
+            WHERE officer_oid = :ooid AND status = 'IN_PROGRESS' AND visit_uid != :vuid
+            ORDER BY oid DESC LIMIT 1
+        """),
+        {"ooid": emp_oid, "vuid": data.execution_uuid}
+    ).fetchone()
+
+    if active_other_tv:
+        raise HTTPException(
+            status_code=400,
+            detail="You already have an active tour in progress. Please complete or check out from that tour before starting a new tour."
+        )
 
     # Fetch tour details
     t_row = db.execute(

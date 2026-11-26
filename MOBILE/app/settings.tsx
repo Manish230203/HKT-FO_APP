@@ -87,17 +87,7 @@ export default function SettingsScreen() {
         const selectedUri = result.assets[0].uri;
         const uploadRes = await updateProfileImage(selectedUri);
         if (uploadRes && uploadRes.success) {
-          Alert.alert(
-            t('success'),
-            uploadRes?.message || t('profile_photo_title'),
-            [
-              {
-                text: t('activate_duty_now'),
-                onPress: () => router.replace('/mark-attendance'),
-              },
-              { text: 'OK', style: 'cancel' }
-            ]
-          );
+          Alert.alert(t('success'), uploadRes?.message || t('profile_photo_title'));
         } else {
           Alert.alert(t('notice'), uploadRes?.message || t('profile_photo_title'));
         }
@@ -126,17 +116,7 @@ export default function SettingsScreen() {
         const capturedUri = result.assets[0].uri;
         const uploadRes = await updateProfileImage(capturedUri);
         if (uploadRes && uploadRes.success) {
-          Alert.alert(
-            t('success'),
-            uploadRes?.message || t('profile_photo_title'),
-            [
-              {
-                text: t('activate_duty_now'),
-                onPress: () => router.replace('/mark-attendance'),
-              },
-              { text: 'OK', style: 'cancel' }
-            ]
-          );
+          Alert.alert(t('success'), uploadRes?.message || t('profile_photo_title'));
         } else {
           Alert.alert(t('notice'), uploadRes?.message || t('profile_photo_title'));
         }
@@ -186,7 +166,7 @@ export default function SettingsScreen() {
                   {t('profile_photo_required_title') || 'Profile Photo Required'}
                 </Text>
                 <Text style={[styles.warningBannerDesc, { color: isDark ? '#FCA5A5' : '#B91C1C' }]}>
-                  {t('profile_photo_required_desc') || 'Please upload your profile photo to activate your duty session and enable face verification.'}
+                  {t('profile_photo_required_desc') || 'Please upload your profile photo to start your session and enable face verification.'}
                 </Text>
               </View>
             </View>

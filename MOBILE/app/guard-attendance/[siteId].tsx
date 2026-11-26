@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -21,6 +21,8 @@ import {
   Shield,
   Clock,
   RefreshCw,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react-native';
 import { useTheme } from '../../context/ThemeContext';
 import {
@@ -51,10 +53,20 @@ export default function SiteManpowerScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [selectedShift, setSelectedShift] = useState<string>('all');
   const [scrollProgress, setScrollProgress] = useState(0);
+  const [scrollOffsetX, setScrollOffsetX] = useState(0);
   const [data, setData] = useState<SiteManpowerResponse | null>(null);
+  const shiftScrollRef = useRef<any>(null);
+
+  const scrollLeft = () => {
+    shiftScrollRef.current?.scrollTo({ x: Math.max(0, scrollOffsetX - 180), animated: true });
+  };
+  const scrollRight = () => {
+    shiftScrollRef.current?.scrollTo({ x: scrollOffsetX + 180, animated: true });
+  };
 
   const handleShiftScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, layoutMeasurement, contentSize } = event.nativeEvent;
+    setScrollOffsetX(contentOffset.x);
     const maxOffset = contentSize.width - layoutMeasurement.width;
     if (maxOffset > 0) {
       setScrollProgress(Math.min(1, Math.max(0, contentOffset.x / maxOffset)));
@@ -150,67 +162,113 @@ export default function SiteManpowerScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#00D2FF" />}
         showsVerticalScrollIndicator={false}
       >
-        {/* SHIFT SELECTOR HORIZONTAL TABS */}
+        {/* SHIFT SELECTOR HORIZONTAL TABS (OPTION 1) */}
         <View style={styles.shiftSection}>
           <View style={styles.shiftSectionHeader}>
             <View style={styles.shiftTitleRow}>
               <Clock size={15} color="#00D2FF" style={{ marginRight: 6 }} />
-              <Text style={[styles.shiftSectionTitle, { color: colors.text }]}>Duty Shift Roster</Text>
+              <Text style={[styles.shiftSectionTitle, { color: colors.text }]}>Shift Roster</Text>
             </View>
-            <View style={styles.shiftSwipeHint}>
-              <Text style={[styles.shiftSwipeText, { color: colors.textSecondary }]}>
-                {shifts.length} Shifts • Swipe to view ➔
+            <View style={[styles.shiftCountPill, { backgroundColor: isDark ? 'rgba(0, 210, 255, 0.1)' : '#E0F2FE', borderColor: isDark ? 'rgba(0, 210, 255, 0.28)' : '#BAE6FD' }]}>
+              <Text style={[styles.shiftCountPillText, { color: isDark ? '#38BDF8' : '#0284C7' }]}>
+                {shifts.length} Shifts
               </Text>
             </View>
           </View>
 
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.shiftTabsScroll}
-            onScroll={handleShiftScroll}
-            scrollEventThrottle={16}
-          >
-            {shifts.map((sh) => {
-              const isActive = selectedShift === sh.id;
-              return (
-                <TouchableOpacity
-                  key={sh.id}
-                  style={[
-                    styles.shiftTab,
-                    { backgroundColor: isDark ? '#0F1A36' : colors.card, borderColor: colors.border },
-                    isActive && styles.shiftTabActive,
-                  ]}
-                  activeOpacity={0.8}
-                  onPress={() => setSelectedShift(sh.id)}
-                >
-                  <View style={styles.shiftTabHeader}>
-                    {isActive && <View style={styles.activeDot} />}
-                    <Text style={[styles.shiftTabText, { color: colors.textSecondary }, isActive && styles.shiftTabTextActive]}>
-                      {sh.name}
-                    </Text>
-                  </View>
-                  {sh.time_range && (
-                    <Text style={[styles.shiftTimeText, { color: colors.placeholder }, isActive && styles.shiftTimeTextActive]}>
-                      {sh.time_range}
-                    </Text>
-                  )}
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-
-          {/* VISUAL SCROLL PROGRESS INDICATOR */}
-          <View style={styles.shiftScrollIndicatorContainer}>
-            <View style={[styles.shiftScrollIndicatorTrack, { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#E2E8F0' }]}>
-              <View
+          <View style={styles.shiftScrollWrapper}>
+            {/* Floating Left Chevron Button */}
+            {scrollOffsetX > 15 && (
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={scrollLeft}
                 style={[
-                  styles.shiftScrollIndicatorThumb,
-                  { left: `${scrollProgress * 65}%` },
+                  styles.floatingArrow,
+                  styles.floatingArrowLeft,
+                  {
+                    backgroundColor: isDark ? 'rgba(15, 26, 54, 0.94)' : 'rgba(255, 255, 255, 0.96)',
+                    borderColor: isDark ? 'rgba(0, 210, 255, 0.45)' : '#BAE6FD',
+                  },
                 ]}
-              />
-            </View>
+              >
+                <ChevronLeft size={16} color="#00D2FF" />
+              </TouchableOpacity>
+            )}
+
+            <ScrollView
+              ref={shiftScrollRef}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.shiftTabsScroll}
+              onScroll={handleShiftScroll}
+              scrollEventThrottle={16}
+            >
+              {shifts.map((sh) => {
+                const isActive = selectedShift === sh.id;
+                return (
+                  <TouchableOpacity
+                    key={sh.id}
+                    style={[
+                      styles.shiftTab,
+                      { backgroundColor: isDark ? '#0F1A36' : colors.card, borderColor: colors.border },
+                      isActive && styles.shiftTabActive,
+                    ]}
+                    activeOpacity={0.8}
+                    onPress={() => setSelectedShift(sh.id)}
+                  >
+                    <View style={styles.shiftTabHeader}>
+                      {isActive && <View style={styles.activeDot} />}
+                      <Text style={[styles.shiftTabText, { color: colors.textSecondary }, isActive && styles.shiftTabTextActive]}>
+                        {sh.name}
+                      </Text>
+                    </View>
+                    {sh.time_range && (
+                      <Text style={[styles.shiftTimeText, { color: colors.placeholder }, isActive && styles.shiftTimeTextActive]}>
+                        {sh.time_range}
+                      </Text>
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+
+            {/* Floating Right Chevron Button */}
+            {shifts.length > 2 && scrollProgress < 0.9 && (
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={scrollRight}
+                style={[
+                  styles.floatingArrow,
+                  styles.floatingArrowRight,
+                  {
+                    backgroundColor: isDark ? 'rgba(15, 26, 54, 0.94)' : 'rgba(255, 255, 255, 0.96)',
+                    borderColor: isDark ? 'rgba(0, 210, 255, 0.45)' : '#BAE6FD',
+                  },
+                ]}
+              >
+                <ChevronRight size={16} color="#00D2FF" />
+              </TouchableOpacity>
+            )}
           </View>
+
+          {/* Pagination Dots (Option 1) */}
+          {shifts.length > 2 && (
+            <View style={styles.dotsContainer}>
+              {Array.from({ length: Math.min(Math.max(shifts.length, 3), 5) }).map((_, idx, arr) => {
+                const activeDotIdx = Math.min(arr.length - 1, Math.floor(scrollProgress * arr.length));
+                const isDotActive = idx === activeDotIdx;
+                return (
+                  <View
+                    key={idx}
+                    style={[
+                      styles.dot,
+                      isDotActive ? styles.dotActive : (isDark ? styles.dotInactiveDark : styles.dotInactiveLight),
+                    ]}
+                  />
+                );
+              })}
+            </View>
+          )}
         </View>
 
         {loading ? (
@@ -229,15 +287,15 @@ export default function SiteManpowerScreen() {
               {/* Row 1: Required & Deployed */}
               <View style={styles.kpiRow}>
                 {/* Required Card */}
-                <View style={[styles.kpiCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                  <Text style={[styles.kpiLabel, { color: colors.textSecondary }]}>Required:</Text>
+                <View style={[styles.kpiCard, styles.kpiCardRequired, { backgroundColor: isDark ? '#0F1A36' : colors.card }]}>
+                  <Text style={[styles.kpiLabel, { color: colors.textSecondary }]}>Required</Text>
                   <Text style={[styles.kpiValueWhite, { color: colors.text }]}>{kpi.required} Guards</Text>
                 </View>
 
                 {/* Deployed (Roster Strength) Card */}
-                <View style={[styles.kpiCard, styles.kpiCardDeployed, { backgroundColor: colors.card }]}>
-                  <Text style={[styles.kpiLabel, { color: colors.textSecondary }]}>Deployed (Roster):</Text>
-                  <Text style={styles.kpiValueCyan}>{kpi.deployed ?? kpi.present} Guards</Text>
+                <View style={[styles.kpiCard, styles.kpiCardDeployed, { backgroundColor: isDark ? '#0F1A36' : colors.card, borderColor: isDark ? 'rgba(59, 130, 246, 0.45)' : '#BFDBFE' }]}>
+                  <Text style={[styles.kpiLabel, { color: colors.textSecondary }]}>Deployed (Roster)</Text>
+                  <Text style={[styles.kpiValueCyan, { color: isDark ? '#60A5FA' : '#2563EB' }]}>{kpi.deployed ?? kpi.present} Guards</Text>
                 </View>
               </View>
 
@@ -248,8 +306,8 @@ export default function SiteManpowerScreen() {
                   const liveCount = kpi.live_present ?? kpi.present;
                   const isZero = liveCount === 0 && kpi.required > 0;
                   return (
-                    <View style={[styles.kpiCard, isZero ? styles.kpiCardZero : styles.kpiCardPresent, { backgroundColor: colors.card }]}>
-                      <Text style={[styles.kpiLabel, { color: colors.textSecondary }]}>Live Present:</Text>
+                    <View style={[styles.kpiCard, isZero ? styles.kpiCardZero : styles.kpiCardPresent, { backgroundColor: isDark ? '#0F1A36' : colors.card }]}>
+                      <Text style={[styles.kpiLabel, { color: colors.textSecondary }]}>Live Present</Text>
                       <Text style={isZero ? styles.kpiValueRed : styles.kpiValueGreen}>
                         {liveCount} Guards
                       </Text>
@@ -258,9 +316,9 @@ export default function SiteManpowerScreen() {
                 })()}
 
                 {/* Shortage Card with Attendance Percentage */}
-                <View style={[styles.kpiCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                <View style={[styles.kpiCard, kpi.shortage > 0 ? styles.kpiCardShortage : styles.kpiCardPresent, { backgroundColor: isDark ? '#0F1A36' : colors.card }]}>
                   <View style={styles.kpiHeaderRow}>
-                    <Text style={[styles.kpiLabel, { color: colors.textSecondary }]}>Shortage:</Text>
+                    <Text style={[styles.kpiLabel, { color: colors.textSecondary }]}>Shortage</Text>
                     <View style={kpi.shortage > 0 ? styles.shortagePill : styles.optimalPill}>
                       <Text style={kpi.shortage > 0 ? styles.shortagePillText : styles.optimalPillText}>
                         {kpi.shortage > 0 ? `-${kpi.shortage}` : '0'}
@@ -268,14 +326,6 @@ export default function SiteManpowerScreen() {
                     </View>
                   </View>
                   <Text style={[styles.attendanceSubText, { color: colors.textSecondary }]}>{kpi.deployment_percentage}% Punched</Text>
-                  <View style={[styles.progressBarTrack, { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.1)' : '#E2E8F0' }]}>
-                    <View
-                      style={[
-                        styles.progressBarFill,
-                        { width: `${Math.min(100, Math.max(0, kpi.deployment_percentage))}%` },
-                      ]}
-                    />
-                  </View>
                 </View>
               </View>
             </View>
@@ -286,70 +336,76 @@ export default function SiteManpowerScreen() {
             </View>
 
             {designations.length === 0 ? (
-              <View style={[styles.emptyDesignationCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <View style={[styles.emptyDesignationCard, { backgroundColor: isDark ? '#0F1A36' : colors.card, borderColor: colors.border }]}>
                 <Users color={colors.textSecondary} size={32} />
                 <Text style={[styles.emptyDesignationText, { color: colors.textSecondary }]}>
                   No active guard roles recorded for this shift.
                 </Text>
               </View>
             ) : (
-              designations.map((desig) => {
-                const liveCount = desig.live_present ?? desig.present;
-                const deployedCount = desig.deployed ?? desig.required;
-                const isFull = desig.shortage === 0 && liveCount >= desig.required;
-                return (
-                  <View key={desig.key} style={[styles.desigCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                    <View style={styles.desigCardTop}>
-                      {/* Number Badge & Title */}
-                      <View style={styles.desigTitleRow}>
-                        <View style={styles.numberBadge}>
-                          <Text style={[styles.numberBadgeText, { color: colors.textSecondary }]}>{desig.index}.</Text>
-                        </View>
-                        <Text style={[styles.desigTitleText, { color: colors.text }]} numberOfLines={1}>
+              <View
+                style={[
+                  styles.insetMasterCard,
+                  {
+                    backgroundColor: isDark ? '#0F1A36' : colors.card,
+                    borderColor: isDark ? 'rgba(56, 189, 248, 0.35)' : '#BAE6FD',
+                  },
+                ]}
+              >
+                {designations.map((desig, index) => {
+                  const liveCount = desig.live_present ?? desig.present;
+                  const deployedCount = desig.deployed ?? desig.required;
+                  const hasShortage = desig.shortage > 0;
+                  const isLast = index === designations.length - 1;
+
+                  return (
+                    <View
+                      key={desig.key}
+                      style={[
+                        styles.insetRow,
+                        !isLast && [styles.insetRowBorder, { borderBottomColor: isDark ? 'rgba(255, 255, 255, 0.08)' : colors.border }],
+                      ]}
+                    >
+                      {/* Top Row: Role Title on Left, Status Pill on Right */}
+                      <View style={styles.insetRowTop}>
+                        <Text style={[styles.insetRoleTitle, { color: colors.text }]}>
                           {desig.title}
                         </Text>
+
+                        {/* Status Badge (Reduced Compact Size, Border-Free) */}
+                        {hasShortage ? (
+                          <View style={[styles.shortagePillCompact, { backgroundColor: isDark ? 'rgba(239, 68, 68, 0.16)' : '#FEF2F2' }]}>
+                            <Text style={[styles.shortagePillTextCompact, { color: isDark ? '#EF4444' : '#DC2626' }]}>-{desig.shortage} Shortage</Text>
+                          </View>
+                        ) : (
+                          <View style={[styles.optimalPillCompact, { backgroundColor: isDark ? 'rgba(34, 197, 94, 0.16)' : '#F0FDF4' }]}>
+                            <CheckCircle2 color={isDark ? '#22C55E' : '#15803D'} size={12} style={{ marginRight: 3 }} />
+                            <Text style={[styles.optimalPillTextCompact, { color: isDark ? '#22C55E' : '#15803D' }]}>Optimal</Text>
+                          </View>
+                        )}
                       </View>
 
-                      {/* Percentage / Status Badge */}
-                      {isFull ? (
-                        <View style={styles.optimalStatusRow}>
-                          <CheckCircle2 color="#10B981" size={16} />
-                          <Text style={styles.optimalStatusText}>100% Present</Text>
+                      {/* Bottom Row: Compact Stat Chips (Req, Dep, Live) without percentage or borders */}
+                      <View style={styles.statChipsRow}>
+                        <View style={[styles.statChip, { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : '#F1F5F9' }]}>
+                          <Text style={[styles.statChipLabel, { color: colors.textSecondary }]}>Req</Text>
+                          <Text style={[styles.statChipVal, { color: colors.text }]}>{desig.required}</Text>
                         </View>
-                      ) : (
-                        <Text style={desig.percentage > 0 ? styles.desigPctText : styles.desigPctZeroText}>
-                          {desig.percentage}% Present
-                        </Text>
-                      )}
-                    </View>
 
-                    {/* Stats Sub-Row (Option B) */}
-                    <Text style={[styles.desigStatsText, { color: colors.textSecondary }]}>
-                      Req: <Text style={[styles.boldWhite, { color: colors.text }]}>{desig.required}</Text>  •  
-                      Dep: <Text style={styles.boldCyan}>{deployedCount}</Text>  •  
-                      Live: <Text style={liveCount > 0 ? styles.boldGreen : styles.boldRed}>{liveCount}</Text>  •  
-                      {desig.shortage === 0 ? (
-                        <Text style={styles.boldGreen}>Optimal</Text>
-                      ) : (
-                        <Text style={styles.boldAmber}>Shortage: -{desig.shortage}</Text>
-                      )}
-                    </Text>
+                        <View style={[styles.statChip, { backgroundColor: isDark ? 'rgba(59, 130, 246, 0.18)' : '#EFF6FF' }]}>
+                          <Text style={[styles.statChipLabel, { color: isDark ? '#60A5FA' : '#2563EB' }]}>Dep</Text>
+                          <Text style={[styles.statChipVal, { color: isDark ? '#60A5FA' : '#2563EB' }]}>{deployedCount}</Text>
+                        </View>
 
-                    {/* Glowing Progress Bar */}
-                    <View style={[styles.desigProgressTrack, { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#E2E8F0' }]}>
-                      <View
-                        style={[
-                          styles.desigProgressFill,
-                          {
-                            width: `${Math.min(100, Math.max(0, desig.percentage))}%`,
-                            backgroundColor: isFull ? '#10B981' : (desig.percentage > 0 ? '#00D2FF' : '#EF4444'),
-                          },
-                        ]}
-                      />
+                        <View style={[styles.statChip, { backgroundColor: liveCount > 0 ? (isDark ? 'rgba(34, 197, 94, 0.16)' : '#F0FDF4') : (isDark ? 'rgba(239, 68, 68, 0.16)' : '#FEF2F2') }]}>
+                          <Text style={[styles.statChipLabel, { color: liveCount > 0 ? (isDark ? '#22C55E' : '#15803D') : (isDark ? '#EF4444' : '#DC2626') }]}>Live</Text>
+                          <Text style={[styles.statChipVal, { color: liveCount > 0 ? (isDark ? '#22C55E' : '#15803D') : (isDark ? '#EF4444' : '#DC2626') }]}>{liveCount}</Text>
+                        </View>
+                      </View>
                     </View>
-                  </View>
-                );
-              })
+                  );
+                })}
+              </View>
             )}
           </>
         )}
@@ -422,13 +478,65 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 0.2,
   },
-  shiftSwipeHint: {
+  shiftCountPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  shiftCountPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  shiftScrollWrapper: {
+    position: 'relative',
+    justifyContent: 'center',
+  },
+  floatingArrow: {
+    position: 'absolute',
+    top: '50%',
+    marginTop: -16,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.35,
+    shadowRadius: 4,
+    elevation: 6,
+    zIndex: 10,
+  },
+  floatingArrowLeft: {
+    left: 2,
+  },
+  floatingArrowRight: {
+    right: 2,
+  },
+  dotsContainer: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: 10,
   },
-  shiftSwipeText: {
-    fontSize: 11,
-    fontWeight: '600',
+  dot: {
+    height: 4,
+    borderRadius: 2,
+  },
+  dotActive: {
+    width: 18,
+    backgroundColor: '#00D2FF',
+  },
+  dotInactiveDark: {
+    width: 5,
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+  },
+  dotInactiveLight: {
+    width: 5,
+    backgroundColor: '#CBD5E1',
   },
   shiftTabsScroll: {
     gap: 8,
@@ -481,26 +589,7 @@ const styles = StyleSheet.create({
     color: '#0A1128',
     fontWeight: '600',
   },
-  shiftScrollIndicatorContainer: {
-    width: '100%',
-    alignItems: 'center',
-    marginTop: 8,
-  },
-  shiftScrollIndicatorTrack: {
-    width: 60,
-    height: 3,
-    borderRadius: 2,
-    overflow: 'hidden',
-    position: 'relative',
-  },
-  shiftScrollIndicatorThumb: {
-    width: 22,
-    height: 3,
-    borderRadius: 2,
-    backgroundColor: '#00D2FF',
-    position: 'absolute',
-    top: 0,
-  },
+
   sectionHeaderBox: {
     marginBottom: 12,
   },
@@ -520,21 +609,32 @@ const styles = StyleSheet.create({
   kpiCard: {
     flex: 1,
     backgroundColor: '#0F1A36',
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
     padding: 14,
     justifyContent: 'center',
-    minHeight: 78,
+    minHeight: 82,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.28,
+    shadowRadius: 8,
+    elevation: 4,
   },
-  kpiCardPresent: {
-    borderColor: 'rgba(34, 197, 94, 0.3)',
+  kpiCardRequired: {
+    borderColor: 'rgba(56, 189, 248, 0.4)',
   },
   kpiCardDeployed: {
-    borderColor: 'rgba(0, 210, 255, 0.3)',
+    borderColor: 'rgba(0, 210, 255, 0.48)',
+  },
+  kpiCardPresent: {
+    borderColor: 'rgba(34, 197, 94, 0.45)',
   },
   kpiCardZero: {
-    borderColor: 'rgba(239, 68, 68, 0.3)',
+    borderColor: 'rgba(239, 68, 68, 0.45)',
+  },
+  kpiCardShortage: {
+    borderColor: 'rgba(239, 68, 68, 0.45)',
   },
   kpiLabel: {
     color: '#94A3B8',
@@ -575,15 +675,15 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   shortagePill: {
-    backgroundColor: 'rgba(245, 158, 11, 0.2)',
+    backgroundColor: 'rgba(239, 68, 68, 0.15)',
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: 'rgba(245, 158, 11, 0.5)',
+    borderColor: 'rgba(239, 68, 68, 0.45)',
   },
   shortagePillText: {
-    color: '#F59E0B',
+    color: '#EF4444',
     fontSize: 14,
     fontWeight: '800',
   },
@@ -600,107 +700,93 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '800',
   },
-  progressBarTrack: {
-    height: 6,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    borderRadius: 3,
-    overflow: 'hidden',
-    marginTop: 2,
-  },
-  progressBarFill: {
-    height: '100%',
-    backgroundColor: '#00D2FF',
-    borderRadius: 3,
-  },
-  desigCard: {
+  insetMasterCard: {
     backgroundColor: '#0F1A36',
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    padding: 14,
-    marginBottom: 12,
-  },
-  desigCardTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 6,
-  },
-  desigTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-    marginRight: 8,
-  },
-  numberBadge: {
-    marginRight: 6,
-  },
-  numberBadgeText: {
-    color: '#94A3B8',
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  desigTitleText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '700',
-    flex: 1,
-  },
-  optimalStatusRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  optimalStatusText: {
-    color: '#10B981',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  desigPctText: {
-    color: '#94A3B8',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  desigPctZeroText: {
-    color: '#F87171',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  desigStatsText: {
-    color: '#94A3B8',
-    fontSize: 12,
-    marginBottom: 8,
-  },
-  boldWhite: {
-    color: '#FFFFFF',
-    fontWeight: '700',
-  },
-  boldCyan: {
-    color: '#00D2FF',
-    fontWeight: '700',
-  },
-  boldGreen: {
-    color: '#22C55E',
-    fontWeight: '700',
-  },
-  boldAmber: {
-    color: '#F59E0B',
-    fontWeight: '700',
-  },
-  boldRed: {
-    color: '#F87171',
-    fontWeight: '700',
-  },
-  desigProgressTrack: {
-    height: 5,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    borderRadius: 3,
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderColor: 'rgba(56, 189, 248, 0.35)',
     overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.28,
+    shadowRadius: 8,
+    elevation: 4,
+    marginBottom: 20,
   },
-  desigProgressFill: {
-    height: '100%',
-    borderRadius: 3,
+  insetRow: {
+    paddingHorizontal: 16,
+    paddingVertical: 14,
   },
+  insetRowBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  insetRowTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+    gap: 8,
+  },
+  insetRoleTitle: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '700',
+    flex: 1,
+    flexShrink: 1,
+    lineHeight: 20,
+  },
+  shortagePillCompact: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    alignSelf: 'flex-start',
+  },
+  shortagePillTextCompact: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  optimalPillCompact: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+  },
+  optimalPillTextCompact: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  statChipsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  statChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 9,
+    paddingVertical: 4.5,
+    borderRadius: 8,
+    gap: 5,
+  },
+  statChipLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  statChipVal: {
+    fontSize: 13.5,
+    fontWeight: '800',
+  },
+  spacer: {
+    flex: 1,
+  },
+  percentageHint: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+
   emptyDesignationCard: {
     backgroundColor: '#0F1A36',
     borderRadius: 14,

@@ -43,6 +43,7 @@ import * as Location from 'expo-location';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '../../../context/ThemeContext';
 import { useLanguage } from '../../../context/LanguageContext';
+import { CustomAlertModal } from '../../../components/ui/CustomAlertModal';
 import {
   getQuickLocation,
   getHighAccuracyLocation,
@@ -100,6 +101,24 @@ export default function TourExecuteScreen() {
   const [torchOn, setTorchOn] = useState<boolean>(false);
   const [manualCodeModal, setManualCodeModal] = useState<boolean>(false);
   const [manualCodeInput, setManualCodeInput] = useState<string>('');
+
+  // Custom Alert Modal State (replaces translucent iOS alert dialogs)
+  const [alertModal, setAlertModal] = useState<{
+    visible: boolean;
+    title: string;
+    message: string;
+    type?: 'success' | 'error' | 'info';
+    confirmText?: string;
+    cancelText?: string;
+    confirmVariant?: 'primary' | 'danger';
+    buttonLayout?: 'row' | 'column';
+    onConfirm?: () => void;
+    onClose?: () => void;
+  }>({
+    visible: false,
+    title: '',
+    message: '',
+  });
 
   // Load draft on screen mount
   useEffect(() => {
@@ -661,17 +680,20 @@ export default function TourExecuteScreen() {
     }
 
     // Confirmation dialog as requested
-    Alert.alert(
-      t('confirm_submission') || 'Confirm Submission',
-      t('confirm_checklist_checkpoint_msg', { checkpoint: cp.name }) || `Are you sure you want to submit the checklist answers for checkpoint '${cp.name}'?`,
-      [
-        { text: t('cancel') || 'CANCEL', style: 'cancel' },
-        {
-          text: t('submit') || 'SUBMIT',
-          onPress: () => executeSubmitCheckpoint(cp),
-        },
-      ]
-    );
+    setAlertModal({
+      visible: true,
+      title: t('confirm_submission') || 'Confirm Submission',
+      message: t('confirm_checklist_checkpoint_msg', { checkpoint: cp.name }) || `Are you sure you want to submit the checklist answers for checkpoint '${cp.name}'?`,
+      confirmText: t('submit') || 'SUBMIT',
+      cancelText: t('cancel') || 'CANCEL',
+      confirmVariant: 'primary',
+      buttonLayout: 'row',
+      onConfirm: () => {
+        setAlertModal((prev) => ({ ...prev, visible: false }));
+        executeSubmitCheckpoint(cp);
+      },
+      onClose: () => setAlertModal((prev) => ({ ...prev, visible: false })),
+    });
   };
 
   const executeSubmitCheckpoint = async (cp: TourCheckpoint) => {
@@ -741,31 +763,47 @@ export default function TourExecuteScreen() {
 
       if (remainingIncomplete.length === 0) {
         setExpandedCpOid(null);
-        Alert.alert(
-          t('all_checkpoints_verified') || 'Tour Completed! All checkpoints verified.',
-          t('tour_completed_all_success') || 'You have successfully completed and verified all checkpoints in this tour.',
-          [{ text: t('continue') || 'Proceed to Summary', onPress: handleProceedToSummary }]
-        );
+        setAlertModal({
+          visible: true,
+          title: t('all_checkpoints_verified') || 'Tour Completed! All checkpoints verified.',
+          message: t('tour_completed_all_success') || 'You have successfully completed and verified all checkpoints in this tour.',
+          confirmText: t('continue') || 'Proceed to Summary',
+          buttonLayout: 'column',
+          onConfirm: () => {
+            setAlertModal((prev) => ({ ...prev, visible: false }));
+            handleProceedToSummary();
+          },
+          onClose: () => {
+            setAlertModal((prev) => ({ ...prev, visible: false }));
+            handleProceedToSummary();
+          },
+        });
       } else {
         setExpandedCpOid(remainingIncomplete[0]?.oid || null);
-        Alert.alert(
-          t('checklist_submitted_title') || 'Checkpoint Completed',
-          `Checkpoint '${cp.name}' completed successfully!\n\n${remainingIncomplete.length} checkpoint${remainingIncomplete.length === 1 ? '' : 's'} remaining. You can scan any remaining checkpoint next, or check out now.`,
-          [
-            {
-              text: 'Continue Tour',
-              style: 'default',
-            },
-            {
-              text: 'Check Out Now',
-              style: 'destructive',
-              onPress: handleProceedToSummary,
-            },
-          ]
-        );
+        setAlertModal({
+          visible: true,
+          title: t('checklist_submitted_title') || 'Checkpoint Completed',
+          message: `Checkpoint '${cp.name}' completed successfully!\n\n${remainingIncomplete.length} checkpoint${remainingIncomplete.length === 1 ? '' : 's'} remaining. You can scan any remaining checkpoint next, or check out now.`,
+          confirmText: 'Check Out Now',
+          cancelText: 'Continue Tour',
+          confirmVariant: 'danger',
+          buttonLayout: 'column',
+          onConfirm: () => {
+            setAlertModal((prev) => ({ ...prev, visible: false }));
+            handleProceedToSummary();
+          },
+          onClose: () => setAlertModal((prev) => ({ ...prev, visible: false })),
+        });
       }
     } catch (e: any) {
-      Alert.alert(t('error') || 'Submission Error', e?.message || 'Failed to submit checkpoint responses');
+      setAlertModal({
+        visible: true,
+        title: t('error') || 'Submission Error',
+        message: e?.message || 'Failed to submit checkpoint responses',
+        type: 'error',
+        confirmText: 'OK',
+        onClose: () => setAlertModal((prev) => ({ ...prev, visible: false })),
+      });
     } finally {
       setSubmitting(false);
     }
@@ -773,20 +811,22 @@ export default function TourExecuteScreen() {
 
   const handleCheckoutTourPrompt = () => {
     const isFull = completedCount === totalCount && totalCount > 0;
-    Alert.alert(
-      isFull ? 'Finalize Patrolling Tour' : 'Check Out Patrolling Tour',
-      isFull
+    setAlertModal({
+      visible: true,
+      title: isFull ? 'Finalize Patrolling Tour' : 'Check Out Patrolling Tour',
+      message: isFull
         ? `All ${totalCount} checkpoints have been completed! Proceed to view and finalize the inspection report?`
         : `You have completed ${completedCount} of ${totalCount} checkpoints.\n\nDo you want to check out now and exit patrolling? The inspection report will be generated accurately for the ${completedCount} completed checkpoint(s).`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: isFull ? 'Finalize Report' : 'Check Out Now',
-          style: isFull ? 'default' : 'destructive',
-          onPress: handleProceedToSummary,
-        },
-      ]
-    );
+      confirmText: isFull ? 'Finalize Report' : 'Check Out Now',
+      cancelText: 'Cancel',
+      confirmVariant: isFull ? 'primary' : 'danger',
+      buttonLayout: 'column',
+      onConfirm: () => {
+        setAlertModal((prev) => ({ ...prev, visible: false }));
+        handleProceedToSummary();
+      },
+      onClose: () => setAlertModal((prev) => ({ ...prev, visible: false })),
+    });
   };
 
   const handleProceedToSummary = () => {
@@ -902,22 +942,6 @@ export default function TourExecuteScreen() {
               ]}
             />
           </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: '#3B82F6' }} />
-              <Text style={{ fontSize: 11, fontWeight: '600', color: subTextColor }}>
-                Open Checkpoint Mode • Scan in any order
-              </Text>
-            </View>
-            <TouchableOpacity
-              onPress={handleCheckoutTourPrompt}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              <Text style={{ fontSize: 11, fontWeight: '700', color: '#EF4444' }}>
-                Exit / Check Out
-              </Text>
-            </TouchableOpacity>
-          </View>
         </View>
 
         {/* Checkpoint Timeline */}
@@ -997,32 +1021,14 @@ export default function TourExecuteScreen() {
                       <Text style={[styles.cpNameText, { color: textColor }]}>
                         {cp.order}. {cp.name}
                       </Text>
-                      <Text style={[styles.cpCoordText, { color: subTextColor }]}>
-                        <MapPin size={11} color="#94A3B8" />{' '}
-                        {cp.latitude && cp.longitude
-                          ? `Lat: ${Number(cp.latitude).toFixed(4)}, Lng: ${Number(cp.longitude).toFixed(4)}`
-                          : 'GPS Geofenced • 100m range'}
-                      </Text>
                     </View>
 
-                    {/* Status Pill */}
-                    {isCompleted ? (
+                    {/* Status Pill - Only shown when completed */}
+                    {isCompleted && (
                       <View style={styles.statePillCompleted}>
                         <Text style={styles.statePillCompletedText}>COMPLETED</Text>
                       </View>
-                    ) : (
-                      <View style={styles.statePillActive}>
-                        <Text style={styles.statePillActiveText}>ACTIVE</Text>
-                      </View>
                     )}
-
-                    <View style={{ marginLeft: 6 }}>
-                      {isExpanded ? (
-                        <ChevronUp color={subTextColor} size={18} />
-                      ) : (
-                        <ChevronDown color={subTextColor} size={18} />
-                      )}
-                    </View>
                   </TouchableOpacity>
 
                   {/* Completed info display */}
@@ -1043,40 +1049,28 @@ export default function TourExecuteScreen() {
                   {/* Active Card Body: Verification + Questions */}
                   {isActive && (
                     <View style={styles.activeCardBody}>
-                      {/* Step 1: Verification */}
+                      {/* Step 1: Verification Action Button Only */}
                       {!isVerified ? (
-                        <View style={[styles.verificationBox, { backgroundColor: isDark ? '#1E293B' : '#F1F5F9' }]}>
-                          <Text style={[styles.verifyBoxTitle, { color: textColor }]}>
-                            Checkpoint Verification Required
-                          </Text>
-                          <Text style={[styles.verifyBoxSubtitle, { color: subTextColor }]}>
-                            {cp.verification_mode === 'GPS_ONLY'
-                              ? 'Acquire GPS coordinates at this location to verify checkpoint.'
-                              : cp.verification_mode === 'QR_ONLY'
-                              ? 'Scan the checkpoint QR code placed at this location.'
-                              : 'Scan the checkpoint QR code and verify GPS proximity.'}
-                          </Text>
-                          <TouchableOpacity
-                            activeOpacity={0.85}
-                            disabled={verifying}
-                            onPress={() => handleOpenVerification(cp)}
-                            style={styles.verifyActionBtn}
-                          >
-                            {verifying ? (
-                              <ActivityIndicator size="small" color="#FFFFFF" />
-                            ) : cp.verification_mode === 'GPS_ONLY' ? (
-                              <>
-                                <MapPin color="#FFFFFF" size={16} />
-                                <Text style={styles.verifyActionBtnText}>Verify GPS Location</Text>
-                              </>
-                            ) : (
-                              <>
-                                <QrCode color="#FFFFFF" size={16} />
-                                <Text style={styles.verifyActionBtnText}>Scan Checkpoint QR</Text>
-                              </>
-                            )}
-                          </TouchableOpacity>
-                        </View>
+                        <TouchableOpacity
+                          activeOpacity={0.85}
+                          disabled={verifying}
+                          onPress={() => handleOpenVerification(cp)}
+                          style={styles.verifyActionBtn}
+                        >
+                          {verifying ? (
+                            <ActivityIndicator size="small" color="#FFFFFF" />
+                          ) : cp.verification_mode === 'GPS_ONLY' ? (
+                            <>
+                              <MapPin color="#FFFFFF" size={16} />
+                              <Text style={styles.verifyActionBtnText}>Verify GPS Location</Text>
+                            </>
+                          ) : (
+                            <>
+                              <QrCode color="#FFFFFF" size={16} />
+                              <Text style={styles.verifyActionBtnText}>Scan Checkpoint QR</Text>
+                            </>
+                          )}
+                        </TouchableOpacity>
                       ) : (
                         <View style={styles.verifiedSuccessBanner}>
                           <ShieldCheck color="#22C55E" size={16} />
@@ -1086,8 +1080,8 @@ export default function TourExecuteScreen() {
                         </View>
                       )}
 
-                      {/* Step 2: Nested Questions Checklist (Visible when expanded or verified) */}
-                      {isExpanded && isVerified && (
+                      {/* Step 2: Nested Questions Checklist (Visible when verified) */}
+                      {isVerified && (
                         <View style={styles.checklistContainer}>
                           <Text style={[styles.checklistHeading, { color: textColor }]}>
                             Inspection Checklist ({cp.questions.length})
@@ -1505,8 +1499,17 @@ export default function TourExecuteScreen() {
 
       {/* Manual Code Input Modal */}
       <Modal visible={manualCodeModal} transparent animationType="fade">
-        <View style={styles.manualModalOverlay}>
-          <View style={[styles.manualModalCard, { backgroundColor: cardBg }]}>
+        <View style={[styles.manualModalOverlay, { backgroundColor: isDark ? 'rgba(0, 0, 0, 0.82)' : 'rgba(0, 0, 0, 0.60)' }]}>
+          <View
+            style={[
+              styles.manualModalCard,
+              {
+                backgroundColor: isDark ? '#0B132B' : '#FFFFFF',
+                borderColor: isDark ? 'rgba(255, 255, 255, 0.14)' : '#E2E8F0',
+                borderWidth: 1.5,
+              },
+            ]}
+          >
             <Text style={[styles.manualModalTitle, { color: textColor }]}>Enter Checkpoint Code</Text>
             <TextInput
               style={[
@@ -1539,6 +1542,26 @@ export default function TourExecuteScreen() {
           </View>
         </View>
       </Modal>
+
+      {/* Custom Alert Modal for Confirmations & Outcomes */}
+      <CustomAlertModal
+        visible={alertModal.visible}
+        title={alertModal.title}
+        message={alertModal.message}
+        type={alertModal.type}
+        confirmText={alertModal.confirmText}
+        cancelText={alertModal.cancelText}
+        confirmVariant={alertModal.confirmVariant}
+        buttonLayout={alertModal.buttonLayout}
+        onConfirm={alertModal.onConfirm}
+        onClose={() => {
+          if (alertModal.onClose) {
+            alertModal.onClose();
+          } else {
+            setAlertModal((prev) => ({ ...prev, visible: false }));
+          }
+        }}
+      />
     </SafeAreaView>
   );
 }
