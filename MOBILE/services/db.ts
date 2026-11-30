@@ -2,9 +2,15 @@ import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import * as FileSystem from 'expo-file-system/legacy';
 
+// In-memory cache layer for ultra-fast zero-latency storage access
+const memoryCache: Map<string, string> = new Map();
+
 // Safe Storage Helper to eliminate SecureStore 2048-byte overflow warning
 export const setStorageItem = async (key: string, value: string) => {
   try {
+    // Instantly update memory cache
+    memoryCache.set(key, value);
+
     if (Platform.OS === 'web') {
       localStorage.setItem(key, value);
       return;
@@ -25,17 +31,30 @@ export const setStorageItem = async (key: string, value: string) => {
 
 export const getStorageItem = async (key: string): Promise<string | null> => {
   try {
+    // Serve immediately from in-memory cache if available (0ms latency)
+    if (memoryCache.has(key)) {
+      return memoryCache.get(key)!;
+    }
+
     if (Platform.OS === 'web') {
-      return localStorage.getItem(key);
+      const val = localStorage.getItem(key);
+      if (val !== null) memoryCache.set(key, val);
+      return val;
     }
 
     const fileUri = `${FileSystem.documentDirectory}${key}.json`;
     const fileInfo = await FileSystem.getInfoAsync(fileUri);
     if (fileInfo.exists) {
-      return await FileSystem.readAsStringAsync(fileUri);
+      const content = await FileSystem.readAsStringAsync(fileUri);
+      memoryCache.set(key, content);
+      return content;
     }
 
-    return await SecureStore.getItemAsync(key);
+    const secureVal = await SecureStore.getItemAsync(key);
+    if (secureVal !== null) {
+      memoryCache.set(key, secureVal);
+    }
+    return secureVal;
   } catch (e) {
     return null;
   }
@@ -43,6 +62,8 @@ export const getStorageItem = async (key: string): Promise<string | null> => {
 
 export const deleteStorageItem = async (key: string) => {
   try {
+    memoryCache.delete(key);
+
     if (Platform.OS === 'web') {
       localStorage.removeItem(key);
       return;

@@ -38,9 +38,12 @@ import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 import { CustomAlertModal } from '../components/ui/CustomAlertModal';
 import { SwipeableBackWrapper } from '../components/SwipeableBackWrapper';
+import { Config } from '../constants/Config';
+import { useAttendance } from '../context/AttendanceContext';
 
 export default function SettingsScreen() {
   const { user, logout, profileImage, updateProfileImage } = useAuth();
+  const { profileData, refreshStatus } = useAttendance();
   const { language, t } = useLanguage();
   const { theme, isDark, toggleTheme, colors } = useTheme();
   const styles = useMemo(() => getStyles(colors, isDark), [colors, isDark]);
@@ -50,6 +53,23 @@ export default function SettingsScreen() {
   const [emailUpdates, setEmailUpdates] = useState(true);
   const [showSignOutConfirm, setShowSignOutConfirm] = useState(false);
   const [showFullProfileModal, setShowFullProfileModal] = useState(false);
+  const [imageLoadFailed, setImageLoadFailed] = useState(false);
+
+  const resolvedProfileUri = useMemo(() => {
+    let raw = profileImage || (profileData && profileData.profile_photo);
+    if (!raw && user) {
+      const empId = user.id || (user as any).oid || user.employee_id || (user as any).emp_code;
+      if (empId) raw = `/uploads/${empId}.jpg`;
+    }
+    if (!raw || String(raw).trim() === '' || String(raw) === 'null' || String(raw) === 'undefined') return null;
+    const trimmed = String(raw).trim();
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://') || trimmed.startsWith('file://')) return trimmed;
+    return `${Config.BASE_URL}${trimmed.startsWith('/') ? '' : '/'}${trimmed}`;
+  }, [profileImage, profileData, user]);
+
+  React.useEffect(() => {
+    setImageLoadFailed(false);
+  }, [resolvedProfileUri]);
 
   React.useEffect(() => {
     if (params?.autoUpload === 'true') {
@@ -86,6 +106,9 @@ export default function SettingsScreen() {
       if (!result.canceled && result.assets && result.assets.length > 0) {
         const selectedUri = result.assets[0].uri;
         const uploadRes = await updateProfileImage(selectedUri);
+        try {
+          await refreshStatus(true, true);
+        } catch (e) {}
         if (uploadRes && uploadRes.success) {
           Alert.alert(t('success'), uploadRes?.message || t('profile_photo_title'));
         } else {
@@ -115,6 +138,9 @@ export default function SettingsScreen() {
       if (!result.canceled && result.assets && result.assets.length > 0) {
         const capturedUri = result.assets[0].uri;
         const uploadRes = await updateProfileImage(capturedUri);
+        try {
+          await refreshStatus(true, true);
+        } catch (e) {}
         if (uploadRes && uploadRes.success) {
           Alert.alert(t('success'), uploadRes?.message || t('profile_photo_title'));
         } else {
@@ -176,8 +202,15 @@ export default function SettingsScreen() {
           <View style={[styles.profileHeaderCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <TouchableOpacity style={styles.avatarContainer} activeOpacity={0.85} onPress={handleSelectProfileImageOption}>
               <View style={styles.avatarCircle}>
-                {profileImage ? (
-                  <Image source={{ uri: profileImage }} style={styles.avatarImage} />
+                {resolvedProfileUri && !imageLoadFailed ? (
+                  <Image
+                    source={{
+                      uri: resolvedProfileUri,
+                      headers: { 'ngrok-skip-browser-warning': 'true' },
+                    }}
+                    style={styles.avatarImage}
+                    onError={() => setImageLoadFailed(true)}
+                  />
                 ) : (
                   <User color="#FFFFFF" size={46} />
                 )}
@@ -403,8 +436,15 @@ export default function SettingsScreen() {
                 </View>
 
                 <View style={styles.execAvatarBox}>
-                  {profileImage && profileImage.trim().length > 0 ? (
-                    <Image source={{ uri: profileImage }} style={styles.avatarImage} />
+                  {resolvedProfileUri && !imageLoadFailed ? (
+                    <Image
+                      source={{
+                        uri: resolvedProfileUri,
+                        headers: { 'ngrok-skip-browser-warning': 'true' },
+                      }}
+                      style={styles.avatarImage}
+                      onError={() => setImageLoadFailed(true)}
+                    />
                   ) : (
                     <User color={colors.primary} size={36} />
                   )}

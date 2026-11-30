@@ -72,6 +72,7 @@ export default function TourSelectScreen() {
   const [tours, setTours] = useState<TourItem[]>([]);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [activeDrafts, setActiveDrafts] = useState<Record<number, TourDraft>>({});
+  const [completedDrafts, setCompletedDrafts] = useState<Record<number, string>>({});
   const [startingTourOid, setStartingTourOid] = useState<number | null>(null);
 
   const [activeTourAlert, setActiveTourAlert] = useState<{
@@ -94,6 +95,21 @@ export default function TourSelectScreen() {
     message: '',
   });
 
+  const formatCompletedTime = (dateStr?: string | null): string => {
+    if (!dateStr) return '';
+    try {
+      const d = new Date(dateStr);
+      if (isNaN(d.getTime())) {
+        const parts = dateStr.split(' ');
+        if (parts.length > 1) return parts[1].substring(0, 5);
+        return dateStr;
+      }
+      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
+    } catch {
+      return dateStr;
+    }
+  };
+
   const loadData = useCallback(async () => {
     try {
       setLoading(true);
@@ -109,19 +125,25 @@ export default function TourSelectScreen() {
 
       setTours(tourList);
 
-      // Check existing drafts for resume
+      // Check existing drafts for resume & recent completion
       const drafts = await getActiveTourDrafts();
       const draftMap: Record<number, TourDraft> = {};
+      const completedMap: Record<number, string> = {};
       drafts.forEach((d) => {
         if (
           isGlobalTourView ||
           (siteId && d.site_id === siteId) ||
           (customVisitId && d.custom_visit_id === customVisitId)
         ) {
-          draftMap[d.tour_oid] = d;
+          if (d.sync_status === 'in_progress') {
+            draftMap[d.tour_oid] = d;
+          } else if (d.completed_at) {
+            completedMap[d.tour_oid] = d.completed_at;
+          }
         }
       });
       setActiveDrafts(draftMap);
+      setCompletedDrafts(completedMap);
     } catch (e: any) {
       console.error('Error loading tours:', e);
     } finally {
@@ -461,6 +483,34 @@ export default function TourSelectScreen() {
                   </View>
                 </View>
 
+                {/* Recently Done Banner Line */}
+                {(() => {
+                  const recentTime = tour.last_completed_at || completedDrafts[tour.tour_oid];
+                  if (!recentTime || hasActiveDraft) return null;
+                  const formatted = formatCompletedTime(recentTime);
+                  return (
+                    <View
+                      style={[
+                        styles.recentlyDoneBanner,
+                        {
+                          backgroundColor: isDark ? 'rgba(16, 185, 129, 0.12)' : '#ECFDF5',
+                          borderColor: isDark ? 'rgba(16, 185, 129, 0.3)' : '#A7F3D0',
+                        },
+                      ]}
+                    >
+                      <CheckCircle2 color="#10B981" size={14} style={{ marginRight: 6 }} />
+                      <Text
+                        style={[
+                          styles.recentlyDoneText,
+                          { color: isDark ? '#34D399' : '#059669' },
+                        ]}
+                      >
+                        This tour is recently done{formatted ? ` at ${formatted}` : ''}
+                      </Text>
+                    </View>
+                  );
+                })()}
+
                 {/* Start / Resume Action Button */}
                 <TouchableOpacity
                   activeOpacity={0.85}
@@ -723,5 +773,18 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '700',
+  },
+  recentlyDoneBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 7,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  recentlyDoneText: {
+    fontSize: 12,
+    fontWeight: '600',
+    flex: 1,
   },
 });

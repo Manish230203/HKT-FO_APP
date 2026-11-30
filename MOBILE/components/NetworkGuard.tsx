@@ -101,17 +101,20 @@ export default function NetworkGuard({ children }: { children: React.ReactNode }
       }
     });
 
-    // 4. Polling heartbeat every 4 seconds while offline to auto-resume as soon as data is turned on
-    const interval = setInterval(() => {
-      checkConnectionStatus(false);
-    }, 4000);
+    // 4. Polling heartbeat only while offline to auto-resume as soon as data is turned on
+    let interval: ReturnType<typeof setInterval> | null = null;
+    if (isOffline) {
+      interval = setInterval(() => {
+        checkConnectionStatus(false);
+      }, 4000);
+    }
 
     return () => {
       if (subscription?.remove) subscription.remove();
       appStateSub.remove();
-      clearInterval(interval);
+      if (interval) clearInterval(interval);
     };
-  }, [checkConnectionStatus]);
+  }, [checkConnectionStatus, isOffline]);
 
   const handleOpenSettings = async () => {
     if (Platform.OS === 'android') {

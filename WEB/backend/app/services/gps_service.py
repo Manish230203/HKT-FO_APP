@@ -966,6 +966,34 @@ def manual_site_check_out_service(
             }
         return {"success": False, "message": "No active site visit session found to check out"}
 
+    # Restrict ending site visit session if a tour is in progress
+    try:
+        from sqlalchemy import text
+        target_site_id = site_id or open_session.site_id
+        target_cv_id = custom_visit_id or open_session.custom_visit_id
+        tour_check = db.execute(
+            text("""
+                SELECT tv.oid, t.tour_title 
+                FROM FIELD_OFFICER_TOUR_VISITS tv
+                JOIN FIELD_OFFICER_TOURS t ON tv.tour_oid = t.oid
+                WHERE tv.officer_oid = :ooid AND tv.status = 'IN_PROGRESS'
+                AND (:sid IS NULL OR tv.site_oid = :sid)
+                AND (:cvid IS NULL OR tv.custom_visit_oid = :cvid)
+                ORDER BY tv.oid DESC LIMIT 1
+            """),
+            {"ooid": employee_id, "sid": target_site_id, "cvid": target_cv_id}
+        ).fetchone()
+        if tour_check:
+            tour_title = tour_check[1] or "Patrolling Tour"
+            return {
+                "success": False,
+                "message": f"Tour '{tour_title}' is currently in progress. You must complete or check out from the tour before ending this visit session.",
+                "tour_ongoing": True,
+                "tour_title": tour_title
+            }
+    except Exception as tour_err:
+        print(f"Warning checking active tour on site checkout: {tour_err}")
+
     now = datetime.now()
     duration = (now - open_session.start_time).total_seconds() / 60.0
     open_session.end_time = now

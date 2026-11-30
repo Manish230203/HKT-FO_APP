@@ -62,6 +62,7 @@ export interface TourItem {
   total_checkpoints: number;
   is_mandatory: boolean;
   estimated_duration_minutes: number;
+  last_completed_at?: string | null;
 }
 
 export interface LocalPhoto {
@@ -202,6 +203,29 @@ export async function getActiveTourDrafts(): Promise<TourDraft[]> {
     console.error('Error fetching active tour drafts:', e);
     return [];
   }
+}
+
+/**
+ * Checks if a tour is currently ongoing and not ended (either in local draft store or backend).
+ */
+export async function getOngoingTour(): Promise<TourDraft | any | null> {
+  try {
+    const drafts = await getActiveTourDrafts();
+    const ongoing = drafts.find((d) => d.sync_status === 'in_progress');
+    if (ongoing) return ongoing;
+
+    try {
+      const res = await api.get('/v1/tours/active-tour');
+      if (res.data && res.data.success && res.data.active_tour) {
+        return res.data.active_tour;
+      }
+    } catch (e) {
+      // ignore network or offline errors
+    }
+  } catch (err) {
+    console.warn('Error checking ongoing tour:', err);
+  }
+  return null;
 }
 
 export async function deleteTourDraft(executionUuid: string): Promise<void> {

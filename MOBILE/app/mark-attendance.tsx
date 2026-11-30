@@ -36,6 +36,7 @@ import { SwipeableBackWrapper } from '../components/SwipeableBackWrapper';
 import { CustomAlertModal } from '../components/ui/CustomAlertModal';
 import { getPunchRecords, savePunchRecord, updatePunchRecordsList, getActiveCheckIns, clearAllActiveCheckIns } from '../services/db';
 import { getActiveSiteVisitSession, checkOutSiteVisit } from '../services/siteService';
+import { getOngoingTour } from '../services/siteTourService';
 
 export default function MarkAttendanceScreen() {
   const { user, profileImage } = useAuth();
@@ -81,7 +82,10 @@ export default function MarkAttendanceScreen() {
     message: string;
     type: 'success' | 'error' | 'info';
     onConfirm?: () => void;
+    onClose?: () => void;
     confirmText?: string;
+    cancelText?: string;
+    buttonLayout?: 'row' | 'column';
   }>({
     visible: false,
     title: '',
@@ -240,6 +244,40 @@ export default function MarkAttendanceScreen() {
 
     // 2. Buffer & Active Visit checks (when deactivating)
     if (isOfficerActive) {
+      // Hard check: If a patrolling tour is ongoing and not ended, DO NOT allow stopping session!
+      const ongoingTour = await getOngoingTour();
+      if (ongoingTour) {
+        const tourTitle = ongoingTour.tour_title || ongoingTour.title || 'Ongoing Tour';
+        setAlertInfo({
+          visible: true,
+          title: 'Active Tour in Progress',
+          message: `Tour "${tourTitle}" is currently in progress and has not been ended or checked out.\n\nYou cannot stop your duty session until you complete or check out from the ongoing tour.`,
+          type: 'error',
+          confirmText: 'Go to Ongoing Tour',
+          cancelText: 'Cancel',
+          buttonLayout: 'column',
+          onConfirm: () => {
+            setAlertInfo((prev) => ({ ...prev, visible: false }));
+            router.push({
+              pathname: '/visits/tours/tour-execute',
+              params: {
+                executionUuid: ongoingTour.execution_uuid,
+                tourOid: String(ongoingTour.tour_oid),
+                siteId: ongoingTour.site_id ? String(ongoingTour.site_id) : '',
+                siteName: encodeURIComponent(ongoingTour.site_name || 'Site Location'),
+                customVisitId: ongoingTour.custom_visit_id ? String(ongoingTour.custom_visit_id) : '',
+                clientName: encodeURIComponent(ongoingTour.client_name || ''),
+                sessionId: ongoingTour.session_id ? String(ongoingTour.session_id) : '',
+              },
+            });
+          },
+          onClose: () => {
+            setAlertInfo((prev) => ({ ...prev, visible: false }));
+          },
+        });
+        return;
+      }
+
       if (bufferError) {
         setAlertInfo({
           visible: true,
@@ -774,7 +812,13 @@ export default function MarkAttendanceScreen() {
           type={alertInfo.type}
           onConfirm={alertInfo.onConfirm}
           confirmText={alertInfo.confirmText}
+          cancelText={alertInfo.cancelText}
+          buttonLayout={alertInfo.buttonLayout}
           onClose={() => {
+            if (alertInfo.onClose) {
+              alertInfo.onClose();
+              return;
+            }
             const isSuccess = alertInfo.type === 'success';
             const requiresPhoto = !isOfficerActive && !hasProfilePhoto;
             setAlertInfo((prev) => ({ ...prev, visible: false }));

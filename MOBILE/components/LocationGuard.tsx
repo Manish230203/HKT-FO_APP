@@ -121,9 +121,11 @@ export default function LocationGuard({ children }: { children: React.ReactNode 
     }
   };
 
-  const checkLocationStatus = async () => {
+  const batteryCheckedRef = useRef<boolean>(false);
+
+  const checkLocationStatus = async (showLoading: boolean = false) => {
     try {
-      setChecking(true);
+      if (showLoading) setChecking(true);
 
       const empOid = user?.id || (user as any)?.oid || user?.employee_id || (todayRecord as any)?.employee_id || 10208;
       const punchInId = (todayRecord as any)?.id || (todayRecord as any)?.oid || (todayRecord as any)?.punch_in_id || null;
@@ -150,7 +152,7 @@ export default function LocationGuard({ children }: { children: React.ReactNode 
           violationService.handleLocationStateChange(false, true, Number(empOid), punchInId);
           fireDutyGpsOffAlert();
         }
-        setChecking(false);
+        if (showLoading) setChecking(false);
         return;
       }
 
@@ -165,7 +167,7 @@ export default function LocationGuard({ children }: { children: React.ReactNode 
             violationService.handleLocationStateChange(false, true, Number(empOid), punchInId);
             fireDutyGpsOffAlert();
           }
-          setChecking(false);
+          if (showLoading) setChecking(false);
           return;
         }
       }
@@ -183,7 +185,7 @@ export default function LocationGuard({ children }: { children: React.ReactNode 
                 violationService.handleLocationStateChange(false, true, Number(empOid), punchInId);
                 fireDutyGpsOffAlert();
               }
-              setChecking(false);
+              if (showLoading) setChecking(false);
               return;
             }
           }
@@ -209,8 +211,9 @@ export default function LocationGuard({ children }: { children: React.ReactNode 
       setIsLocationDisabled(false);
       setErrorMessage('');
 
-      // Auto prompt battery optimization on Android if not already bypassed
-      if (Platform.OS === 'android') {
+      // Auto prompt battery optimization on Android once per session
+      if (Platform.OS === 'android' && !batteryCheckedRef.current) {
+        batteryCheckedRef.current = true;
         try {
           const Battery = require('expo-battery');
           const isOptimizationEnabled = await Battery.isBatteryOptimizationEnabledAsync();
@@ -224,31 +227,32 @@ export default function LocationGuard({ children }: { children: React.ReactNode 
     } catch (err) {
       console.warn('Error checking location status:', err);
     } finally {
-      setChecking(false);
+      if (showLoading) setChecking(false);
     }
   };
 
   useEffect(() => {
-    checkLocationStatus();
+    checkLocationStatus(false);
 
     // Re-check whenever app comes to foreground (e.g. returning from phone settings)
     const subscription = AppState.addEventListener('change', (nextAppState) => {
       if (nextAppState === 'active') {
-        checkLocationStatus();
+        checkLocationStatus(false);
       }
     });
 
-    // High-frequency 2-second check loop when on duty and location is disabled
+    // Smart adaptive polling: 3.5s when blocked to unblock immediately upon enabling GPS;
+    // 30s gentle background heartbeat when location is fully functional.
+    const pollIntervalMs = isLocationDisabled ? 3500 : 30000;
     const interval = setInterval(() => {
-      checkLocationStatus();
-      // Continuous Auto-Re-Prompt Loop & System Alert Notification if location is disabled during active duty
+      checkLocationStatus(false);
       if (isLocationDisabled && isOnDuty) {
         fireDutyGpsOffAlert();
         if (Platform.OS === 'android') {
           triggerNativeGpsPrompt();
         }
       }
-    }, 2500);
+    }, pollIntervalMs);
 
     return () => {
       subscription.remove();
@@ -369,7 +373,7 @@ export default function LocationGuard({ children }: { children: React.ReactNode 
             <TouchableOpacity
               style={[styles.secondaryButton, { borderColor: colors.border }]}
               activeOpacity={0.7}
-              onPress={checkLocationStatus}
+              onPress={() => checkLocationStatus(true)}
               disabled={checking}
             >
               {checking ? (

@@ -73,7 +73,8 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
     if (!empOid) return;
 
     const now = Date.now();
-    if (!force && now - lastRefreshRef.current < 6000) {
+    // Cache fresh status for 15 seconds to avoid spamming network when switching between tabs
+    if (!force && now - lastRefreshRef.current < 15000) {
       return;
     }
     if (inFlightRefreshRef.current) {
@@ -112,7 +113,7 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
     };
 
     try {
-      const shouldFetchAll = fetchAll || !todayRecord;
+      const shouldFetchAll = fetchAll || !todayRecord || !profileData;
       const promises: Promise<any>[] = [safeFetch('/_AIP_getTodayStatus')];
       if (shouldFetchAll) {
         promises.push(

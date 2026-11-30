@@ -60,8 +60,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(session.user);
         setToken(session.token);
         const empId = session.user.employee_id || session.user.id || session.user.username;
-        const savedImage = await getProfileImage(empId);
-        setProfileImage(savedImage);
+        let savedImage = await getProfileImage(empId);
+        if (!savedImage) {
+          savedImage = await getProfileImage();
+        }
+        if (savedImage) {
+          setProfileImage(savedImage);
+        } else if (empId) {
+          setProfileImage(`${Config.BASE_URL}/uploads/${empId}.jpg`);
+        }
 
         // Re-sync latest DB profile metadata (company, site) from server
         try {
@@ -150,8 +157,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await saveUserSession(res.user, res.access_token);
 
         const empId = res.user.employee_id || res.user.id || (res.user as any).username;
-        const savedImage = await getProfileImage(empId);
-        setProfileImage(savedImage);
+        let savedImage = await getProfileImage(empId);
+        if (!savedImage) {
+          savedImage = await getProfileImage();
+        }
+        if (savedImage) {
+          setProfileImage(savedImage);
+        } else if (empId) {
+          setProfileImage(`${Config.BASE_URL}/uploads/${empId}.jpg`);
+        }
         return { success: true };
       }
       return { success: false, errorType: 'NO_ACCOUNT' };
@@ -213,6 +227,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         });
 
         const resData = await response.json();
+        if (resData && resData.success && resData.url) {
+          const timestampedUrl = `${Config.BASE_URL}${resData.url.startsWith('/') ? '' : '/'}${resData.url}?t=${Date.now()}`;
+          setProfileImage(timestampedUrl);
+          await saveProfileImage(timestampedUrl, empId ? String(empId) : undefined);
+        }
         return resData;
       }
     } catch (err) {
@@ -222,7 +241,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const syncRemoteProfilePhoto = async (uri: string) => {
-    if (!profileImage && uri && uri.trim().length > 0) {
+    if (uri && uri.trim().length > 0) {
       setProfileImage(uri);
       const empId = user?.employee_id || (user?.id ? String(user.id) : '') || user?.username;
       await saveProfileImage(uri, empId ? String(empId) : undefined);

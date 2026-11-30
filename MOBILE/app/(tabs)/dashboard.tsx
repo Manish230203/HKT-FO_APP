@@ -22,6 +22,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Location from 'expo-location';
+import ActiveSessionTimer from '../../components/ActiveSessionTimer';
 import {
   Search,
   Fingerprint,
@@ -58,6 +59,7 @@ import { getPlannedVisits, createPlannedVisit, checkExistingClientSite, getSites
 import { getPunchRecords } from '../../services/db';
 import { getConsentSetting } from '../../services/db';
 import { fuzzyFilter } from '../../utils/fuzzySearch';
+import { Config } from '../../constants/Config';
 
 export default function DashboardScreen() {
   const { user, profileImage } = useAuth();
@@ -71,9 +73,28 @@ export default function DashboardScreen() {
   const [loading, setLoading] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [imageLoadFailed, setImageLoadFailed] = useState<boolean>(false);
+
+  // Compute resolved profile photo URI with remote fallback
+  const resolvedProfileUri = useMemo(() => {
+    let raw = profileImage || (profileData && profileData.profile_photo);
+    if (!raw && user) {
+      const empId = user.id || (user as any).oid || user.employee_id || (user as any).emp_code;
+      if (empId) raw = `/uploads/${empId}.jpg`;
+    }
+    if (!raw || String(raw).trim() === '' || String(raw) === 'null' || String(raw) === 'undefined') return null;
+    const trimmed = String(raw).trim();
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://') || trimmed.startsWith('file://')) return trimmed;
+    return `${Config.BASE_URL}${trimmed.startsWith('/') ? '' : '/'}${trimmed}`;
+  }, [profileImage, profileData, user]);
+
+  useEffect(() => {
+    setImageLoadFailed(false);
+  }, [resolvedProfileUri]);
 
   // Check if officer has a registered profile photo
   const hasProfilePhoto = Boolean(
+    resolvedProfileUri ||
     (profileImage && profileImage.trim().length > 0) ||
     (profileData && profileData.profile_photo && String(profileData.profile_photo).trim().length > 0 && String(profileData.profile_photo) !== 'null')
   );
@@ -158,7 +179,6 @@ export default function DashboardScreen() {
 
   // Session timer state
   const [isCheckedIn, setIsCheckedIn] = useState(false);
-  const [sessionTime, setSessionTime] = useState('00:00:00');
   const [sessionStart, setSessionStart] = useState<Date | null>(null);
 
   // Live pulse animation for Active Session card
@@ -540,20 +560,13 @@ export default function DashboardScreen() {
       }
     } else {
       setSessionStart(null);
-      setSessionTime('00:00:00');
     }
   };
 
   useFocusEffect(
     useCallback(() => {
       updateGreeting();
-      (async () => {
-        try {
-          await refreshStatus();
-        } catch (e) {}
-        await syncAttendanceStatus();
-        fetchDashboardData(false);
-      })();
+      fetchDashboardData(false);
     }, [])
   );
 
@@ -561,27 +574,6 @@ export default function DashboardScreen() {
   useEffect(() => {
     syncAttendanceStatus();
   }, [todayRecord, attendanceLogs]);
-
-
-  useEffect(() => {
-    let timer: ReturnType<typeof setInterval>;
-    if (isCheckedIn && sessionStart) {
-      const updateTimer = () => {
-        // Math.max(0, ...) prevents clock drift / skew between device and server from causing negative countdowns like -1:-1:-17
-        const diff = Math.max(0, Math.floor((Date.now() - sessionStart.getTime()) / 1000));
-        const hrs = String(Math.floor(diff / 3600)).padStart(2, '0');
-        const mins = String(Math.floor((diff % 3600) / 60)).padStart(2, '0');
-        const secs = String(diff % 60).padStart(2, '0');
-        setSessionTime(`${hrs}:${mins}:${secs}`);
-      };
-
-      updateTimer();
-      timer = setInterval(updateTimer, 1000);
-    } else {
-      setSessionTime('00:00:00');
-    }
-    return () => clearInterval(timer);
-  }, [isCheckedIn, sessionStart]);
 
   const updateGreeting = () => {
     const hour = new Date().getHours();
@@ -666,8 +658,16 @@ export default function DashboardScreen() {
               style={styles.userProfileSection}
             >
               <View style={[styles.avatarWrapper, { backgroundColor: isDark ? '#1E293B' : colors.surfaceSecondary, borderWidth: 1, borderColor: colors.border }]}>
-                {hasProfilePhoto && profileImage ? (
-                  <Image source={{ uri: profileImage }} style={styles.avatarImage} />
+                {resolvedProfileUri && !imageLoadFailed ? (
+                  <Image
+                    source={{
+                      uri: resolvedProfileUri,
+                      headers: { 'ngrok-skip-browser-warning': 'true' },
+                    }}
+                    style={styles.avatarImage}
+                    resizeMode="cover"
+                    onError={() => setImageLoadFailed(true)}
+                  />
                 ) : (
                   <User color={colors.primary} size={26} />
                 )}
@@ -741,7 +741,7 @@ export default function DashboardScreen() {
                 {isCheckedIn ? (t('active_session') || 'Active Session') : (t('no_active_session') || 'No Active Session')}
               </Text>
             </View>
-            <Text style={styles.timerDigits}>{sessionTime}</Text>
+            <ActiveSessionTimer isActive={isCheckedIn} startTime={sessionStart} style={styles.timerDigits} />
           </LinearGradient>
         </TouchableOpacity>
 
@@ -1061,7 +1061,10 @@ export default function DashboardScreen() {
                 <FlatList
                   data={filteredModalClients}
                   keyExtractor={(item) => String(item.id)}
-                  initialNumToRender={20}
+                  initialNumToRender={10}
+                  maxToRenderPerBatch={10}
+                  windowSize={5}
+                  removeClippedSubviews={Platform.OS === 'android'}
                   keyboardShouldPersistTaps="handled"
                   style={{ flexShrink: 1 }}
                   contentContainerStyle={{ paddingBottom: 20 }}
@@ -1136,7 +1139,10 @@ export default function DashboardScreen() {
                 <FlatList
                   data={filteredModalSites}
                   keyExtractor={(item) => String(item.id)}
-                  initialNumToRender={20}
+                  initialNumToRender={10}
+                  maxToRenderPerBatch={10}
+                  windowSize={5}
+                  removeClippedSubviews={Platform.OS === 'android'}
                   keyboardShouldPersistTaps="handled"
                   style={{ flexShrink: 1 }}
                   contentContainerStyle={{ paddingBottom: 20 }}
@@ -1604,12 +1610,12 @@ const getStyles = (colors: any, isDark: boolean) => StyleSheet.create({
     right: 0,
     top: 0,
     height: 2.5,
-    backgroundColor: '#FFFFFF',
-    shadowColor: '#FFFFFF',
+    backgroundColor: '#10B981',
+    shadowColor: '#10B981',
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.95,
     shadowRadius: 8,
-    opacity: 0.85,
+    opacity: 0.9,
     elevation: 8,
     zIndex: 10,
   },

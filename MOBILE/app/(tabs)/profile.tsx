@@ -23,15 +23,34 @@ import { useTheme } from '../../context/ThemeContext';
 import { CustomAlertModal } from '../../components/ui/CustomAlertModal';
 import { SwipeableBackWrapper } from '../../components/SwipeableBackWrapper';
 import { StatusBar } from 'react-native';
+import { Config } from '../../constants/Config';
+import { useAttendance } from '../../context/AttendanceContext';
 
 export default function ProfileScreen() {
   const { colors, isDark } = useTheme();
   const styles = React.useMemo(() => getStyles(colors, isDark), [colors, isDark]);
   const { user, logout, profileImage } = useAuth();
+  const { profileData } = useAttendance();
   const { t } = useLanguage();
   const router = useRouter();
   const [showSignOutConfirm, setShowSignOutConfirm] = useState(false);
   const [imageLoadFailed, setImageLoadFailed] = useState(false);
+
+  const resolvedProfileUri = React.useMemo(() => {
+    let raw = profileImage || (profileData && profileData.profile_photo);
+    if (!raw && user) {
+      const empId = user.id || (user as any).oid || user.employee_id || (user as any).emp_code;
+      if (empId) raw = `/uploads/${empId}.jpg`;
+    }
+    if (!raw || String(raw).trim() === '' || String(raw) === 'null' || String(raw) === 'undefined') return null;
+    const trimmed = String(raw).trim();
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://') || trimmed.startsWith('file://')) return trimmed;
+    return `${Config.BASE_URL}${trimmed.startsWith('/') ? '' : '/'}${trimmed}`;
+  }, [profileImage, profileData, user]);
+
+  React.useEffect(() => {
+    setImageLoadFailed(false);
+  }, [resolvedProfileUri]);
 
   const handleSignOut = async () => {
     setShowSignOutConfirm(false);
@@ -90,9 +109,12 @@ export default function ProfileScreen() {
               onPress={() => router.push({ pathname: '/settings', params: { autoUpload: 'true' } })}
               style={styles.avatarBox}
             >
-              {profileImage && profileImage.trim().length > 0 && !imageLoadFailed ? (
+              {resolvedProfileUri && !imageLoadFailed ? (
                 <Image
-                  source={{ uri: profileImage }}
+                  source={{
+                    uri: resolvedProfileUri,
+                    headers: { 'ngrok-skip-browser-warning': 'true' },
+                  }}
                   style={styles.avatarImage}
                   onError={() => setImageLoadFailed(true)}
                 />

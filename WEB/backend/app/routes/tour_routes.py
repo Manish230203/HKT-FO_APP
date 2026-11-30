@@ -139,6 +139,15 @@ def get_all_database_tours(
                 {"toid": t_oid}
             ).scalar() or 0
 
+            last_comp = db.execute(
+                text("""
+                    SELECT completed_at FROM FIELD_OFFICER_TOUR_VISITS 
+                    WHERE tour_oid = :toid AND status = 'COMPLETED'
+                    ORDER BY oid DESC LIMIT 1
+                """),
+                {"toid": t_oid}
+            ).scalar()
+
             tours_list.append({
                 "tour_oid": t_oid,
                 "title": row[1] or f"Tour #{t_oid}",
@@ -150,7 +159,8 @@ def get_all_database_tours(
                 "client_name": row[8] or "",
                 "total_checkpoints": max(1, cp_count),
                 "is_mandatory": bool(row[5]),
-                "estimated_duration_minutes": row[4] or 30
+                "estimated_duration_minutes": row[4] or 30,
+                "last_completed_at": str(last_comp) if last_comp else None
             })
 
         if not tours_list:
@@ -238,6 +248,14 @@ def get_tours_assigned_to_site(
                 text("SELECT COUNT(*) FROM FIELD_OFFICER_TOUR_CHECKPOINTS WHERE tour_oid = :toid AND is_active = 1"),
                 {"toid": t_oid}
             ).scalar()
+            last_comp = db.execute(
+                text("""
+                    SELECT completed_at FROM FIELD_OFFICER_TOUR_VISITS 
+                    WHERE tour_oid = :toid AND site_oid = :soid AND status = 'COMPLETED'
+                    ORDER BY oid DESC LIMIT 1
+                """),
+                {"toid": t_oid, "soid": site_id}
+            ).scalar()
             tours_list.append({
                 "tour_oid": t_oid,
                 "title": row[1] or f"Tour #{t_oid} - {site_name}",
@@ -248,6 +266,7 @@ def get_tours_assigned_to_site(
                 "total_checkpoints": max(1, cp_count_row or 0),
                 "is_mandatory": bool(row[5]),
                 "estimated_duration_minutes": row[4] or 30,
+                "last_completed_at": str(last_comp) if last_comp else None
             })
 
     # 3. Fallback: If no direct assignment, query active tours allowing ad-hoc or matching site/branch
@@ -279,6 +298,14 @@ def get_tours_assigned_to_site(
                 text("SELECT COUNT(*) FROM FIELD_OFFICER_TOUR_CHECKPOINTS WHERE tour_oid = :toid AND is_active = 1"),
                 {"toid": t_oid}
             ).scalar()
+            last_comp = db.execute(
+                text("""
+                    SELECT completed_at FROM FIELD_OFFICER_TOUR_VISITS 
+                    WHERE tour_oid = :toid AND status = 'COMPLETED'
+                    ORDER BY oid DESC LIMIT 1
+                """),
+                {"toid": t_oid}
+            ).scalar()
             tours_list.append({
                 "tour_oid": t_oid,
                 "title": row[1] or f"Tour #{t_oid} - {site_name}",
@@ -289,6 +316,7 @@ def get_tours_assigned_to_site(
                 "total_checkpoints": max(1, cp_count_row or 0),
                 "is_mandatory": bool(row[5]),
                 "estimated_duration_minutes": row[4] or 30,
+                "last_completed_at": str(last_comp) if last_comp else None
             })
 
     return {
@@ -542,6 +570,50 @@ def get_tour_blueprint(
             "checkpoints": checkpoints_data
         }
     }
+
+
+@router.get("/active-tour")
+def get_active_tour(
+    db: Session = Depends(get_db),
+    emp_oid: int = Depends(get_current_employee_oid)
+):
+    """
+    Returns active ongoing tour for the current officer if any.
+    """
+    try:
+        row = db.execute(
+            text("""
+                SELECT tv.oid, tv.tour_oid, tv.visit_uid, tv.site_oid, tv.custom_visit_oid, tv.started_at,
+                       t.tour_name, s.name as site_name
+                FROM FIELD_OFFICER_TOUR_VISITS tv
+                LEFT JOIN FIELD_OFFICER_TOURS t ON tv.tour_oid = t.oid
+                LEFT JOIN SITE s ON tv.site_oid = s.oid
+                WHERE tv.officer_oid = :ooid AND tv.status = 'IN_PROGRESS'
+                ORDER BY tv.oid DESC LIMIT 1
+            """),
+            {"ooid": emp_oid}
+        ).fetchone()
+
+        if not row:
+            return {"success": True, "active_tour": None}
+
+        return {
+            "success": True,
+            "active_tour": {
+                "tour_visit_oid": row[0],
+                "tour_oid": row[1],
+                "execution_uuid": row[2],
+                "site_id": row[3],
+                "custom_visit_id": row[4],
+                "started_at": str(row[5]) if row[5] else None,
+                "tour_title": row[6] or "Ongoing Tour",
+                "site_name": row[7] or "Site Location",
+                "sync_status": "in_progress",
+            }
+        }
+    except Exception as e:
+        print(f"Error fetching active tour: {e}")
+        return {"success": True, "active_tour": None}
 
 
 @router.post("/visits/start")

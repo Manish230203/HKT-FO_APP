@@ -53,23 +53,24 @@ export default function SiteManpowerScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [selectedShift, setSelectedShift] = useState<string>('all');
   const [scrollProgress, setScrollProgress] = useState(0);
-  const [scrollOffsetX, setScrollOffsetX] = useState(0);
+  const scrollOffsetXRef = useRef(0);
   const [data, setData] = useState<SiteManpowerResponse | null>(null);
   const shiftScrollRef = useRef<any>(null);
 
   const scrollLeft = () => {
-    shiftScrollRef.current?.scrollTo({ x: Math.max(0, scrollOffsetX - 180), animated: true });
+    shiftScrollRef.current?.scrollTo({ x: Math.max(0, scrollOffsetXRef.current - 180), animated: true });
   };
   const scrollRight = () => {
-    shiftScrollRef.current?.scrollTo({ x: scrollOffsetX + 180, animated: true });
+    shiftScrollRef.current?.scrollTo({ x: scrollOffsetXRef.current + 180, animated: true });
   };
 
   const handleShiftScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, layoutMeasurement, contentSize } = event.nativeEvent;
-    setScrollOffsetX(contentOffset.x);
+    scrollOffsetXRef.current = contentOffset.x;
     const maxOffset = contentSize.width - layoutMeasurement.width;
     if (maxOffset > 0) {
-      setScrollProgress(Math.min(1, Math.max(0, contentOffset.x / maxOffset)));
+      const newProgress = Math.min(1, Math.max(0, contentOffset.x / maxOffset));
+      setScrollProgress((prev) => (Math.abs(prev - newProgress) > 0.05 ? newProgress : prev));
     }
   };
 
@@ -178,7 +179,7 @@ export default function SiteManpowerScreen() {
 
           <View style={styles.shiftScrollWrapper}>
             {/* Floating Left Chevron Button */}
-            {scrollOffsetX > 15 && (
+            {shifts.length > 2 && scrollProgress > 0.05 && (
               <TouchableOpacity
                 activeOpacity={0.8}
                 onPress={scrollLeft}
@@ -278,9 +279,9 @@ export default function SiteManpowerScreen() {
           </View>
         ) : (
           <>
-            {/* KPI METRIC CARDS (2x2 GRID - Option B: Roster Deployed & Live Punches) */}
+            {/* DEPLOYMENT SUMMARY (2x2 GRID - Option B: Roster Deployed & Live Punches) */}
             <View style={styles.sectionHeaderBox}>
-              <Text style={[styles.sectionHeaderText, { color: colors.text }]}>KPI Metric Cards</Text>
+              <Text style={[styles.sectionHeaderText, { color: colors.text }]}>Deployment Summary</Text>
             </View>
 
             <View style={styles.kpiGrid}>

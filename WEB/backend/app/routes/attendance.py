@@ -149,7 +149,7 @@ def get_monthly_stats(empOid: int = Query(...)):
     return get_monthly_stats_logic(empOid)
 
 @router.get("/_AIP_getProfile")
-def get_profile(empOid: int = Query(...)):
+def get_profile(empOid: str = Query(...)):
     return get_profile_logic(empOid)
 
 @router.get("/_AIP_detectShift")

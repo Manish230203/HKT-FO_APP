@@ -43,6 +43,7 @@ import {
   isVisitDateRangeExpired,
 } from '../../services/siteService';
 import { getDayVisitReports, getNightVisitReports, getGeneralVisits, getPatrolTourReports, sendReportEmail } from '../../services/visitService';
+import { getOngoingTour } from '../../services/siteTourService';
 import { getActiveCheckIns, saveActiveCheckIns, clearActiveCheckIn, ActiveCheckInInfo, getPunchRecords } from '../../services/db';
 import { THEME } from '../../constants/theme';
 import { Config } from '../../constants/Config';
@@ -641,6 +642,37 @@ export default function VisitsScreen() {
   };
 
   const handleForceCheckoutPreviousVisit = async () => {
+    const ongoingTour = await getOngoingTour();
+    if (ongoingTour) {
+      const tourTitle = ongoingTour.tour_title || ongoingTour.title || 'Ongoing Tour';
+      Alert.alert(
+        'Active Tour in Progress',
+        `Tour "${tourTitle}" is currently in progress and has not been ended or checked out.\n\nYou cannot check out from this visit session until you complete or check out from the ongoing tour.`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Go to Ongoing Tour',
+            onPress: () => {
+              setEnforcerModal({ visible: false });
+              router.push({
+                pathname: '/visits/tours/tour-execute',
+                params: {
+                  executionUuid: ongoingTour.execution_uuid,
+                  tourOid: String(ongoingTour.tour_oid),
+                  siteId: ongoingTour.site_id ? String(ongoingTour.site_id) : '',
+                  siteName: encodeURIComponent(ongoingTour.site_name || 'Site Location'),
+                  customVisitId: ongoingTour.custom_visit_id ? String(ongoingTour.custom_visit_id) : '',
+                  clientName: encodeURIComponent(ongoingTour.client_name || ''),
+                  sessionId: ongoingTour.session_id ? String(ongoingTour.session_id) : '',
+                },
+              });
+            },
+          },
+        ]
+      );
+      return;
+    }
+
     const empOid = getEmpOid();
     try {
       const res = await checkOutSiteVisit({
@@ -688,6 +720,36 @@ export default function VisitsScreen() {
   };
 
   const handleCheckOutVisit = async (pv: PlannedVisit) => {
+    const ongoingTour = await getOngoingTour();
+    if (ongoingTour) {
+      const tourTitle = ongoingTour.tour_title || ongoingTour.title || 'Ongoing Tour';
+      Alert.alert(
+        'Active Tour in Progress',
+        `Tour "${tourTitle}" is currently in progress and has not been ended or checked out.\n\nYou cannot check out from this visit session until you complete or check out from the ongoing tour.`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Go to Ongoing Tour',
+            onPress: () => {
+              router.push({
+                pathname: '/visits/tours/tour-execute',
+                params: {
+                  executionUuid: ongoingTour.execution_uuid,
+                  tourOid: String(ongoingTour.tour_oid),
+                  siteId: ongoingTour.site_id ? String(ongoingTour.site_id) : '',
+                  siteName: encodeURIComponent(ongoingTour.site_name || 'Site Location'),
+                  customVisitId: ongoingTour.custom_visit_id ? String(ongoingTour.custom_visit_id) : '',
+                  clientName: encodeURIComponent(ongoingTour.client_name || ''),
+                  sessionId: ongoingTour.session_id ? String(ongoingTour.session_id) : '',
+                },
+              });
+            },
+          },
+        ]
+      );
+      return;
+    }
+
     const isCustom = !!(pv.isCustomVisit || pv.is_custom || pv.customVisitId || pv.custom_visit_id || !pv.siteId);
     const customVisitId = pv.customVisitId || pv.custom_visit_id || (isCustom ? pv.id : null);
 
@@ -813,6 +875,36 @@ export default function VisitsScreen() {
 
   const handleTopCheckOutOnly = async () => {
     if (!activeBackendSession) return;
+
+    const ongoingTour = await getOngoingTour();
+    if (ongoingTour) {
+      const tourTitle = ongoingTour.tour_title || ongoingTour.title || 'Ongoing Tour';
+      Alert.alert(
+        'Active Tour in Progress',
+        `Tour "${tourTitle}" is currently in progress and has not been ended or checked out.\n\nYou cannot check out from this visit session until you complete or check out from the ongoing tour.`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Go to Ongoing Tour',
+            onPress: () => {
+              router.push({
+                pathname: '/visits/tours/tour-execute',
+                params: {
+                  executionUuid: ongoingTour.execution_uuid,
+                  tourOid: String(ongoingTour.tour_oid),
+                  siteId: ongoingTour.site_id ? String(ongoingTour.site_id) : '',
+                  siteName: encodeURIComponent(ongoingTour.site_name || 'Site Location'),
+                  customVisitId: ongoingTour.custom_visit_id ? String(ongoingTour.custom_visit_id) : '',
+                  clientName: encodeURIComponent(ongoingTour.client_name || ''),
+                  sessionId: ongoingTour.session_id ? String(ongoingTour.session_id) : '',
+                },
+              });
+            },
+          },
+        ]
+      );
+      return;
+    }
 
     const matchingPv = plannedVisits.find((pv) => {
       if (activeBackendSession.custom_visit_id) {

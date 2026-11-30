@@ -37,6 +37,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { useTheme } from '../../context/ThemeContext';
 import { SwipeableBackWrapper } from '../../components/SwipeableBackWrapper';
 import { getPunchRecords } from '../../services/db';
+import ActiveSessionTimer from '../../components/ActiveSessionTimer';
 
 export default function AttendanceScreen() {
   const { colors, isDark } = useTheme();
@@ -53,7 +54,6 @@ export default function AttendanceScreen() {
   );
 
   // Dynamic States
-  const [sessionTime, setSessionTime] = useState('00:00:00');
   const [loading, setLoading] = useState(false);
   const [punchRecords, setPunchRecords] = useState<any[]>([]);
 
@@ -193,9 +193,8 @@ export default function AttendanceScreen() {
     fetchLogs();
   }, [attendanceLogs]);
 
-  // Digital Live Timer calculating elapsed time from Punch In timestamp
-  useEffect(() => {
-    let timer: ReturnType<typeof setInterval>;
+  // Derived active session timestamp for isolated high-efficiency live timer
+  const activeSessionInfo = useMemo(() => {
     const nowMs = Date.now();
     const activePunch = punchRecords.find((r) => {
       const isPunchedIn = r.status === 'PUNCHED-IN' || r.punchOutTime === '--:--';
@@ -204,41 +203,26 @@ export default function AttendanceScreen() {
       return isPunchedIn && isWithin16Hours;
     });
 
-    let checkInMs = Date.now();
-    let hasActive = false;
+    let checkInMs: number | null = null;
+    let isActive = false;
 
     if (todayRecord) {
       if (todayRecord.check_in && !todayRecord.check_out) {
-        hasActive = true;
+        isActive = true;
         let parsed = new Date(todayRecord.check_in).getTime();
         if (isNaN(parsed) && typeof todayRecord.check_in === 'string') {
           parsed = new Date(todayRecord.check_in.replace(' ', 'T')).getTime();
         }
         checkInMs = !isNaN(parsed) ? parsed : Date.now();
       } else {
-        hasActive = false;
+        isActive = false;
       }
     } else if (activePunch) {
-      hasActive = true;
+      isActive = true;
       checkInMs = activePunch.timestamp || Date.now();
     }
 
-    if (hasActive) {
-      const updateTimer = () => {
-        const diff = Math.max(0, Math.floor((Date.now() - checkInMs) / 1000));
-        const hrs = String(Math.floor(diff / 3600)).padStart(2, '0');
-        const mins = String(Math.floor((diff % 3600) / 60)).padStart(2, '0');
-        const secs = String(diff % 60).padStart(2, '0');
-        setSessionTime(`${hrs}:${mins}:${secs}`);
-      };
-
-      updateTimer();
-      timer = setInterval(updateTimer, 1000);
-    } else {
-      setSessionTime('00:00:00');
-    }
-
-    return () => clearInterval(timer);
+    return { isActive, checkInMs };
   }, [punchRecords, todayRecord]);
 
   // Sync view from route parameters
@@ -492,7 +476,7 @@ export default function AttendanceScreen() {
                   {isSessionActive ? (t('active_session') || 'LIVE SESSION ACTIVE') : (t('no_active_session') || 'NO ACTIVE SESSION')}
                 </Text>
               </View>
-              <Text style={styles.liveTimerDigits}>{sessionTime}</Text>
+              <ActiveSessionTimer isActive={activeSessionInfo.isActive} startTime={activeSessionInfo.checkInMs} style={styles.liveTimerDigits} />
             </LinearGradient>
 
             {/* 3. Duty Status Action Big Card */}
@@ -1101,12 +1085,12 @@ const getStyles = (colors: any, isDark: boolean) => StyleSheet.create({
     right: 0,
     top: 0,
     height: 2.5,
-    backgroundColor: '#FFFFFF',
-    shadowColor: '#FFFFFF',
+    backgroundColor: '#10B981',
+    shadowColor: '#10B981',
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.95,
     shadowRadius: 8,
-    opacity: 0.85,
+    opacity: 0.9,
     elevation: 8,
     zIndex: 10,
   },
