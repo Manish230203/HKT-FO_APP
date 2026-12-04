@@ -135,6 +135,57 @@ def table_has_column(cursor, table: str, column: str) -> bool:
         return False
 
 
+def resolve_employee_filter(cursor, target_emp: Any):
+    """
+    Resolves employee identifier variants (oid, emp_code, name) once up front so report queries
+    can use narrow WHERE filters without scanning entire tables or running per-row subqueries.
+    """
+    raw = str(target_emp).strip()
+    cursor.execute(
+        "SELECT oid, emp_code, name FROM EMPLOYEE WHERE oid = %s OR emp_code = %s LIMIT 1",
+        (raw, raw),
+    )
+    emp_row = cursor.fetchone()
+    id_vals: List[Any] = [raw]
+    emp_name: Optional[str] = None
+    if emp_row:
+        if emp_row.get("oid") is not None and str(emp_row["oid"]) not in [str(v) for v in id_vals]:
+            id_vals.append(str(emp_row["oid"]))
+        if emp_row.get("emp_code") and str(emp_row["emp_code"]) not in [str(v) for v in id_vals]:
+            id_vals.append(str(emp_row["emp_code"]))
+        emp_name = emp_row.get("name")
+    return id_vals, emp_name
+
+
+def build_employee_report_filters(cursor, target_emp: Any):
+    """
+    Builds pre-resolved SQL WHERE clauses and parameter lists for both the SITE_VISIT_SESSIONS
+    aggregation subquery and the outer report query so neither performs full-table scans
+    or per-row correlated EMPLOYEE subqueries.
+    """
+    if not target_emp:
+        return "", [], "", []
+    id_vals, emp_name = resolve_employee_filter(cursor, target_emp)
+    numeric_ids: List[Any] = []
+    for val in id_vals:
+        sval = str(val).strip()
+        if sval.isdigit():
+            ival = int(sval)
+            if ival not in numeric_ids:
+                numeric_ids.append(ival)
+    id_filter_vals: List[Any] = numeric_ids if numeric_ids else [str(target_emp).strip()]
+    placeholders = ",".join(["%s"] * len(id_filter_vals))
+    svs_where = f"WHERE Employee IN ({placeholders})"
+    svs_params = list(id_filter_vals)
+    if emp_name:
+        outer_where = f" WHERE (r.employee_oid IN ({placeholders}) OR r.officer = %s) "
+        outer_params = list(id_filter_vals) + [emp_name]
+    else:
+        outer_where = f" WHERE r.employee_oid IN ({placeholders}) "
+        outer_params = list(id_filter_vals)
+    return svs_where, svs_params, outer_where, outer_params
+
+
 
 def process_and_save_photo(photo_str: str) -> str:
 
@@ -433,6 +484,23 @@ def map_db_row_to_frontend(r: Dict[str, Any]) -> Dict[str, Any]:
     r["observations"] = deserialize_field(r.get("observations")) or []
 
     r["attachments"] = deserialize_field(r.get("attachments")) or []
+
+    if r.get("total_checkpoints") is not None or r.get("verified_checkpoints") is not None:
+        total_cp = int(r.get("total_checkpoints") or 0)
+        verified_cp = int(r.get("verified_checkpoints") or 0)
+        if verified_cp == 0 and isinstance(r.get("checklist"), list) and len(r["checklist"]) > 0:
+            cp_names = set()
+            for item in r["checklist"]:
+                if isinstance(item, dict):
+                    q = str(item.get("question") or "")
+                    if q.startswith("[") and "]" in q:
+                        cp_names.add(q[1:q.index("]")])
+            if cp_names:
+                verified_cp = len(cp_names)
+        r["totalCheckpoints"] = total_cp
+        r["verifiedCheckpoints"] = verified_cp
+        r["total_checkpoints"] = total_cp
+        r["verified_checkpoints"] = verified_cp
 
     return r
 
@@ -1092,6 +1160,18 @@ def get_assessments_sites(
                         AND DATE(COALESCE(nvr.visit_date, nvr.created_on)) = DATE(svs.check_in_time)
                         AND (nvr.employee_oid = svs.Employee OR nvr.employee_oid = e.oid OR nvr.employee_oid = e.emp_code)
                   )
+                  AND NOT EXISTS (
+                      SELECT 1 FROM FIELD_OFFICER_GENERAL_VISIT_REPORTS gvr 
+                      WHERE ((svs.site_id IS NOT NULL AND gvr.site_id = svs.site_id) OR (svs.custom_visit_id IS NOT NULL AND gvr.custom_visit_id = svs.custom_visit_id))
+                        AND DATE(COALESCE(gvr.visit_date, gvr.created_on)) = DATE(svs.check_in_time)
+                        AND (gvr.employee_oid = svs.Employee OR gvr.employee_oid = e.oid OR gvr.employee_oid = e.emp_code)
+                  )
+                  AND NOT EXISTS (
+                      SELECT 1 FROM FIELD_OFFICER_PATROL_TOUR_REPORTS ptr 
+                      WHERE ((svs.site_id IS NOT NULL AND ptr.site_id = svs.site_id) OR (svs.custom_visit_id IS NOT NULL AND ptr.custom_visit_id = svs.custom_visit_id))
+                        AND DATE(COALESCE(ptr.visit_date, ptr.created_on)) = DATE(svs.check_in_time)
+                        AND (ptr.employee_oid = svs.Employee OR ptr.employee_oid = e.oid OR ptr.employee_oid = e.emp_code)
+                  )
             """
             svs_params = []
             if target_emp:
@@ -1354,19 +1434,8 @@ def get_planned_visits(empOid: Optional[str] = Query(None), authorization: Optio
 
 
 
-        # Check if custom_visit_id column exists in report tables to be safe across environments
-
-        has_custom_visit_col = False
-
-        try:
-
-            cursor.execute("SHOW COLUMNS FROM FIELD_OFFICER_DAY_VISIT_REPORTS LIKE 'custom_visit_id'")
-
-            has_custom_visit_col = bool(cursor.fetchone())
-
-        except Exception:
-
-            pass
+        # Check if custom_visit_id column exists in report tables (cached across requests)
+        has_custom_visit_col = table_has_column(cursor, "FIELD_OFFICER_DAY_VISIT_REPORTS", "custom_visit_id")
 
 
 
@@ -2442,74 +2511,38 @@ def get_round_reports(emp_oid: Optional[str] = Query(None), empOid: Optional[str
 
 
 
-        query = f"""
-
-            SELECT r.*, {custom_site} as site_name, {custom_client} as client_name, {custom_branch} as branch_id,
-
-                   {email_access_expr} as email_access,
-
-                   comp.name as company_name, comp.short_name as company_short_name, comp.oid as company_id,
-
-                   svs.session_check_in, svs.session_check_out
-
-            FROM FIELD_OFFICER_NIGHT_VISIT_REPORTS r
-
-            LEFT JOIN SITE s ON r.site_id = s.oid
-
-            LEFT JOIN CLIENTT cl ON (r.client_id = cl.oid OR s.CLIENTT = cl.oid)
-
-            {custom_join}
-
-            LEFT JOIN EMPLOYEE e ON (r.employee_oid = e.oid OR r.employee_oid = e.emp_code)
-
-            LEFT JOIN BRANCH b_emp ON e.BRANCH = b_emp.oid
-
-            LEFT JOIN BRANCH b_site ON s.BRANCH = b_site.oid
-
-            LEFT JOIN COMPANY comp ON COALESCE(e.COMPANY, b_emp.COMPANY, b_site.COMPANY, 1) = comp.oid
-
-            LEFT JOIN (
-
-                SELECT Employee, site_id, {("custom_visit_id," if has_custom_col else "")} DATE(check_in_time) as s_date,
-
-                       MAX(check_in_time) as session_check_in,
-
-                       MAX(check_out_time) as session_check_out
-
-                FROM SITE_VISIT_SESSIONS
-
-                GROUP BY Employee, site_id, {("custom_visit_id," if has_custom_col else "")} DATE(check_in_time)
-
-            ) svs ON (
-
-                (svs.Employee = r.employee_oid OR svs.Employee = e.oid OR svs.Employee = e.emp_code)
-
-                AND {svs_join_cond}
-
-                AND svs.s_date = DATE(COALESCE(r.visit_date, r.created_on))
-
-            )
-
-        """
-
-        params = []
-
         target_emp = emp_oid if isinstance(emp_oid, (str, int)) else (empOid if isinstance(empOid, (str, int)) else None)
+        svs_where, svs_params, outer_where, outer_params = build_employee_report_filters(cursor, target_emp)
 
-        if target_emp:
-
-            query += """ WHERE (
-
-                r.employee_oid = %s OR r.employee_oid = (SELECT emp_code FROM EMPLOYEE WHERE oid = %s LIMIT 1)
-
-                OR r.officer = (SELECT name FROM EMPLOYEE WHERE oid = %s OR emp_code = %s LIMIT 1)
-
-            ) """
-
-            params.extend([target_emp, target_emp, target_emp, target_emp])
-
-        query += " ORDER BY r.created_on DESC, r.oid DESC"
-
+        query = f"""
+            SELECT r.*, {custom_site} as site_name, {custom_client} as client_name, {custom_branch} as branch_id,
+                   {email_access_expr} as email_access,
+                   comp.name as company_name, comp.short_name as company_short_name, comp.oid as company_id,
+                   svs.session_check_in, svs.session_check_out
+            FROM FIELD_OFFICER_NIGHT_VISIT_REPORTS r
+            LEFT JOIN SITE s ON r.site_id = s.oid
+            LEFT JOIN CLIENTT cl ON (r.client_id = cl.oid OR s.CLIENTT = cl.oid)
+            {custom_join}
+            LEFT JOIN EMPLOYEE e ON (r.employee_oid = e.oid OR r.employee_oid = e.emp_code)
+            LEFT JOIN BRANCH b_emp ON e.BRANCH = b_emp.oid
+            LEFT JOIN BRANCH b_site ON s.BRANCH = b_site.oid
+            LEFT JOIN COMPANY comp ON COALESCE(e.COMPANY, b_emp.COMPANY, b_site.COMPANY, 1) = comp.oid
+            LEFT JOIN (
+                SELECT Employee, site_id, {("custom_visit_id," if has_custom_col else "")} DATE(check_in_time) as s_date,
+                       MAX(check_in_time) as session_check_in,
+                       MAX(check_out_time) as session_check_out
+                FROM SITE_VISIT_SESSIONS
+                {svs_where}
+                GROUP BY Employee, site_id, {("custom_visit_id," if has_custom_col else "")} DATE(check_in_time)
+            ) svs ON (
+                (svs.Employee = r.employee_oid OR svs.Employee = e.oid OR svs.Employee = e.emp_code)
+                AND {svs_join_cond}
+                AND svs.s_date = DATE(COALESCE(r.visit_date, r.created_on))
+            )
+            {outer_where}
+            ORDER BY r.created_on DESC, r.oid DESC
+        """
+        params = svs_params + outer_params
         cursor.execute(query, params)
 
         rows = cursor.fetchall()
@@ -3226,74 +3259,38 @@ def get_visit_reports(emp_oid: Optional[str] = Query(None), empOid: Optional[str
 
 
 
-        query = f"""
-
-            SELECT r.*, {custom_site} as site_name, {custom_client} as client_name, {custom_branch} as branch_id,
-
-                   {email_access_expr} as email_access,
-
-                   comp.name as company_name, comp.short_name as company_short_name, comp.oid as company_id,
-
-                   svs.session_check_in, svs.session_check_out
-
-            FROM FIELD_OFFICER_DAY_VISIT_REPORTS r
-
-            LEFT JOIN SITE s ON r.site_id = s.oid
-
-            LEFT JOIN CLIENTT cl ON (r.client_id = cl.oid OR s.CLIENTT = cl.oid)
-
-            {custom_join}
-
-            LEFT JOIN EMPLOYEE e ON (r.employee_oid = e.oid OR r.employee_oid = e.emp_code)
-
-            LEFT JOIN BRANCH b_emp ON e.BRANCH = b_emp.oid
-
-            LEFT JOIN BRANCH b_site ON s.BRANCH = b_site.oid
-
-            LEFT JOIN COMPANY comp ON COALESCE(e.COMPANY, b_emp.COMPANY, b_site.COMPANY, 1) = comp.oid
-
-            LEFT JOIN (
-
-                SELECT Employee, site_id, {("custom_visit_id," if has_custom_col else "")} DATE(check_in_time) as s_date,
-
-                       MAX(check_in_time) as session_check_in,
-
-                       MAX(check_out_time) as session_check_out
-
-                FROM SITE_VISIT_SESSIONS
-
-                GROUP BY Employee, site_id, {("custom_visit_id," if has_custom_col else "")} DATE(check_in_time)
-
-            ) svs ON (
-
-                (svs.Employee = r.employee_oid OR svs.Employee = e.oid OR svs.Employee = e.emp_code)
-
-                AND {svs_join_cond}
-
-                AND svs.s_date = DATE(COALESCE(r.visit_date, r.created_on))
-
-            )
-
-        """
-
-        params = []
-
         target_emp = emp_oid if isinstance(emp_oid, (str, int)) else (empOid if isinstance(empOid, (str, int)) else None)
+        svs_where, svs_params, outer_where, outer_params = build_employee_report_filters(cursor, target_emp)
 
-        if target_emp:
-
-            query += """ WHERE (
-
-                r.employee_oid = %s OR r.employee_oid = (SELECT emp_code FROM EMPLOYEE WHERE oid = %s LIMIT 1)
-
-                OR r.officer = (SELECT name FROM EMPLOYEE WHERE oid = %s OR emp_code = %s LIMIT 1)
-
-            ) """
-
-            params.extend([target_emp, target_emp, target_emp, target_emp])
-
-        query += " ORDER BY r.created_on DESC, r.oid DESC"
-
+        query = f"""
+            SELECT r.*, {custom_site} as site_name, {custom_client} as client_name, {custom_branch} as branch_id,
+                   {email_access_expr} as email_access,
+                   comp.name as company_name, comp.short_name as company_short_name, comp.oid as company_id,
+                   svs.session_check_in, svs.session_check_out
+            FROM FIELD_OFFICER_DAY_VISIT_REPORTS r
+            LEFT JOIN SITE s ON r.site_id = s.oid
+            LEFT JOIN CLIENTT cl ON (r.client_id = cl.oid OR s.CLIENTT = cl.oid)
+            {custom_join}
+            LEFT JOIN EMPLOYEE e ON (r.employee_oid = e.oid OR r.employee_oid = e.emp_code)
+            LEFT JOIN BRANCH b_emp ON e.BRANCH = b_emp.oid
+            LEFT JOIN BRANCH b_site ON s.BRANCH = b_site.oid
+            LEFT JOIN COMPANY comp ON COALESCE(e.COMPANY, b_emp.COMPANY, b_site.COMPANY, 1) = comp.oid
+            LEFT JOIN (
+                SELECT Employee, site_id, {("custom_visit_id," if has_custom_col else "")} DATE(check_in_time) as s_date,
+                       MAX(check_in_time) as session_check_in,
+                       MAX(check_out_time) as session_check_out
+                FROM SITE_VISIT_SESSIONS
+                {svs_where}
+                GROUP BY Employee, site_id, {("custom_visit_id," if has_custom_col else "")} DATE(check_in_time)
+            ) svs ON (
+                (svs.Employee = r.employee_oid OR svs.Employee = e.oid OR svs.Employee = e.emp_code)
+                AND {svs_join_cond}
+                AND svs.s_date = DATE(COALESCE(r.visit_date, r.created_on))
+            )
+            {outer_where}
+            ORDER BY r.created_on DESC, r.oid DESC
+        """
+        params = svs_params + outer_params
         cursor.execute(query, params)
 
         rows = cursor.fetchall()
@@ -3344,79 +3341,93 @@ def get_patrol_tour_reports(emp_oid: Optional[str] = Query(None), empOid: Option
 
 
 
-        query = f"""
-
-            SELECT r.*, {custom_site} as site_name, {custom_client} as client_name, {custom_branch} as branch_id,
-
-                   {email_access_expr} as email_access,
-
-                   comp.name as company_name, comp.short_name as company_short_name, comp.oid as company_id,
-
-                   svs.session_check_in, svs.session_check_out
-
-            FROM FIELD_OFFICER_PATROL_TOUR_REPORTS r
-
-            LEFT JOIN SITE s ON r.site_id = s.oid
-
-            LEFT JOIN CLIENTT cl ON (r.client_id = cl.oid OR s.CLIENTT = cl.oid)
-
-            {custom_join}
-
-            LEFT JOIN EMPLOYEE e ON (r.employee_oid = e.oid OR r.employee_oid = e.emp_code)
-
-            LEFT JOIN BRANCH b_emp ON e.BRANCH = b_emp.oid
-
-            LEFT JOIN BRANCH b_site ON s.BRANCH = b_site.oid
-
-            LEFT JOIN COMPANY comp ON COALESCE(e.COMPANY, b_emp.COMPANY, b_site.COMPANY, 1) = comp.oid
-
-            LEFT JOIN (
-
-                SELECT Employee, site_id, {("custom_visit_id," if has_custom_col else "")} DATE(check_in_time) as s_date,
-
-                       MAX(check_in_time) as session_check_in,
-
-                       MAX(check_out_time) as session_check_out
-
-                FROM SITE_VISIT_SESSIONS
-
-                GROUP BY Employee, site_id, {("custom_visit_id," if has_custom_col else "")} DATE(check_in_time)
-
-            ) svs ON (
-
-                (svs.Employee = r.employee_oid OR svs.Employee = e.oid OR svs.Employee = e.emp_code)
-
-                AND {svs_join_cond}
-
-                AND svs.s_date = DATE(COALESCE(r.visit_date, r.created_on))
-
-            )
-
-        """
-
-        params = []
-
         target_emp = emp_oid if isinstance(emp_oid, (str, int)) else (empOid if isinstance(empOid, (str, int)) else None)
+        svs_where, svs_params, outer_where, outer_params = build_employee_report_filters(cursor, target_emp)
 
-        if target_emp:
-
-            query += """ WHERE (
-
-                r.employee_oid = %s OR r.employee_oid = (SELECT emp_code FROM EMPLOYEE WHERE oid = %s LIMIT 1)
-
-                OR r.officer = (SELECT name FROM EMPLOYEE WHERE oid = %s OR emp_code = %s LIMIT 1)
-
-            ) """
-
-            params.extend([target_emp, target_emp, target_emp, target_emp])
-
-        query += " ORDER BY r.created_on DESC, r.oid DESC"
-
+        query = f"""
+            SELECT r.*, {custom_site} as site_name, {custom_client} as client_name, {custom_branch} as branch_id,
+                   {email_access_expr} as email_access,
+                   comp.name as company_name, comp.short_name as company_short_name, comp.oid as company_id,
+                   svs.session_check_in, svs.session_check_out,
+                   COALESCE(
+                       NULLIF(tv.total_checkpoints_count, 0),
+                       (SELECT COUNT(*) FROM FIELD_OFFICER_TOUR_CHECKPOINTS cp WHERE cp.tour_oid = COALESCE(tv.tour_oid, r.tour_oid) AND cp.is_active = 1),
+                       0
+                   ) as total_checkpoints,
+                   CASE
+                       WHEN COALESCE(tv.verified_checkpoints_count, 0) > 0 THEN tv.verified_checkpoints_count
+                       WHEN (SELECT COUNT(DISTINCT cpv.checkpoint_oid) FROM FIELD_OFFICER_TOUR_CHECKPOINT_VISITS cpv WHERE cpv.tour_visit_oid = r.tour_visit_oid AND cpv.verification_status = 'VERIFIED') > 0
+                           THEN (SELECT COUNT(DISTINCT cpv.checkpoint_oid) FROM FIELD_OFFICER_TOUR_CHECKPOINT_VISITS cpv WHERE cpv.tour_visit_oid = r.tour_visit_oid AND cpv.verification_status = 'VERIFIED')
+                       ELSE (SELECT COUNT(DISTINCT tr.checkpoint_oid) FROM FIELD_OFFICER_TOUR_RESPONSES tr WHERE tr.tour_visit_oid = r.tour_visit_oid)
+                   END as verified_checkpoints
+            FROM FIELD_OFFICER_PATROL_TOUR_REPORTS r
+            LEFT JOIN FIELD_OFFICER_TOUR_VISITS tv ON r.tour_visit_oid = tv.oid
+            LEFT JOIN SITE s ON r.site_id = s.oid
+            LEFT JOIN CLIENTT cl ON (r.client_id = cl.oid OR s.CLIENTT = cl.oid)
+            {custom_join}
+            LEFT JOIN EMPLOYEE e ON (r.employee_oid = e.oid OR r.employee_oid = e.emp_code)
+            LEFT JOIN BRANCH b_emp ON e.BRANCH = b_emp.oid
+            LEFT JOIN BRANCH b_site ON s.BRANCH = b_site.oid
+            LEFT JOIN COMPANY comp ON COALESCE(e.COMPANY, b_emp.COMPANY, b_site.COMPANY, 1) = comp.oid
+            LEFT JOIN (
+                SELECT Employee, site_id, {("custom_visit_id," if has_custom_col else "")} DATE(check_in_time) as s_date,
+                       MAX(check_in_time) as session_check_in,
+                       MAX(check_out_time) as session_check_out
+                FROM SITE_VISIT_SESSIONS
+                {svs_where}
+                GROUP BY Employee, site_id, {("custom_visit_id," if has_custom_col else "")} DATE(check_in_time)
+            ) svs ON (
+                (svs.Employee = r.employee_oid OR svs.Employee = e.oid OR svs.Employee = e.emp_code)
+                AND {svs_join_cond}
+                AND svs.s_date = DATE(COALESCE(r.visit_date, r.created_on))
+            )
+            {outer_where}
+            ORDER BY r.created_on DESC, r.oid DESC
+        """
+        params = svs_params + outer_params
         cursor.execute(query, params)
 
         rows = cursor.fetchall()
 
-        return [map_db_row_to_frontend(r) for r in rows]
+        cp_logs_by_visit: Dict[int, List[Dict[str, Any]]] = {}
+        visit_oids = [int(r["tour_visit_oid"]) for r in rows if r.get("tour_visit_oid")]
+        if visit_oids:
+            placeholders = ",".join(["%s"] * len(visit_oids))
+            cursor.execute(
+                f"""
+                    SELECT tour_visit_oid, checkpoint_oid, checkpoint_name_snapshot,
+                           sequence_order_snapshot, verification_status,
+                           COALESCE(server_verified_at, client_verified_at, created_at) AS verified_ts
+                    FROM FIELD_OFFICER_TOUR_CHECKPOINT_VISITS
+                    WHERE tour_visit_oid IN ({placeholders})
+                      AND verification_status = 'VERIFIED'
+                    ORDER BY sequence_order_snapshot, oid
+                """,
+                visit_oids,
+            )
+            for cp_row in cursor.fetchall():
+                tv_id = cp_row.get("tour_visit_oid")
+                v_ts = cp_row.get("verified_ts")
+                scan_time_str = ""
+                if isinstance(v_ts, datetime):
+                    scan_time_str = v_ts.strftime("%d/%m/%Y %I:%M %p")
+                elif v_ts:
+                    scan_time_str = str(v_ts)
+                cp_logs_by_visit.setdefault(tv_id, []).append({
+                    "checkpoint_oid": cp_row.get("checkpoint_oid"),
+                    "checkpoint_name": cp_row.get("checkpoint_name_snapshot"),
+                    "sequence_order": cp_row.get("sequence_order_snapshot") or 1,
+                    "verification_status": cp_row.get("verification_status") or "VERIFIED",
+                    "scan_time": scan_time_str,
+                })
+
+        mapped = []
+        for r in rows:
+            item = map_db_row_to_frontend(r)
+            tv_id = r.get("tour_visit_oid")
+            item["checkpointLogs"] = cp_logs_by_visit.get(tv_id, [])
+            mapped.append(item)
+        return mapped
 
     finally:
 
@@ -4561,74 +4572,38 @@ def get_general_visits(emp_oid: Optional[str] = Query(None), empOid: Optional[st
 
 
 
-        query = f"""
-
-            SELECT r.*, {custom_site} as site_name, {custom_client} as client_name, {custom_branch} as branch_id,
-
-                   {email_access_expr} as email_access,
-
-                   comp.name as company_name, comp.short_name as company_short_name, comp.oid as company_id,
-
-                   svs.session_check_in, svs.session_check_out
-
-            FROM FIELD_OFFICER_GENERAL_VISIT_REPORTS r
-
-            LEFT JOIN SITE s ON r.site_id = s.oid
-
-            LEFT JOIN CLIENTT cl ON (r.client_id = cl.oid OR s.CLIENTT = cl.oid)
-
-            {custom_join}
-
-            LEFT JOIN EMPLOYEE e ON (r.employee_oid = e.oid OR r.employee_oid = e.emp_code)
-
-            LEFT JOIN BRANCH b_emp ON e.BRANCH = b_emp.oid
-
-            LEFT JOIN BRANCH b_site ON s.BRANCH = b_site.oid
-
-            LEFT JOIN COMPANY comp ON COALESCE(e.COMPANY, b_emp.COMPANY, b_site.COMPANY, 1) = comp.oid
-
-            LEFT JOIN (
-
-                SELECT Employee, site_id, {("custom_visit_id," if has_custom_col else "")} DATE(check_in_time) as s_date,
-
-                       MAX(check_in_time) as session_check_in,
-
-                       MAX(check_out_time) as session_check_out
-
-                FROM SITE_VISIT_SESSIONS
-
-                GROUP BY Employee, site_id, {("custom_visit_id," if has_custom_col else "")} DATE(check_in_time)
-
-            ) svs ON (
-
-                (svs.Employee = r.employee_oid OR svs.Employee = e.oid OR svs.Employee = e.emp_code)
-
-                AND {svs_join_cond}
-
-                AND svs.s_date = DATE(COALESCE(r.visit_date, r.created_on))
-
-            )
-
-        """
-
-        params = []
-
         target_emp = emp_oid if isinstance(emp_oid, (str, int)) else (empOid if isinstance(empOid, (str, int)) else None)
+        svs_where, svs_params, outer_where, outer_params = build_employee_report_filters(cursor, target_emp)
 
-        if target_emp:
-
-            query += """ WHERE (
-
-                r.employee_oid = %s OR r.employee_oid = (SELECT emp_code FROM EMPLOYEE WHERE oid = %s LIMIT 1)
-
-                OR r.officer = (SELECT name FROM EMPLOYEE WHERE oid = %s OR emp_code = %s LIMIT 1)
-
-            ) """
-
-            params.extend([target_emp, target_emp, target_emp, target_emp])
-
-        query += " ORDER BY r.created_on DESC"
-
+        query = f"""
+            SELECT r.*, {custom_site} as site_name, {custom_client} as client_name, {custom_branch} as branch_id,
+                   {email_access_expr} as email_access,
+                   comp.name as company_name, comp.short_name as company_short_name, comp.oid as company_id,
+                   svs.session_check_in, svs.session_check_out
+            FROM FIELD_OFFICER_GENERAL_VISIT_REPORTS r
+            LEFT JOIN SITE s ON r.site_id = s.oid
+            LEFT JOIN CLIENTT cl ON (r.client_id = cl.oid OR s.CLIENTT = cl.oid)
+            {custom_join}
+            LEFT JOIN EMPLOYEE e ON (r.employee_oid = e.oid OR r.employee_oid = e.emp_code)
+            LEFT JOIN BRANCH b_emp ON e.BRANCH = b_emp.oid
+            LEFT JOIN BRANCH b_site ON s.BRANCH = b_site.oid
+            LEFT JOIN COMPANY comp ON COALESCE(e.COMPANY, b_emp.COMPANY, b_site.COMPANY, 1) = comp.oid
+            LEFT JOIN (
+                SELECT Employee, site_id, {("custom_visit_id," if has_custom_col else "")} DATE(check_in_time) as s_date,
+                       MAX(check_in_time) as session_check_in,
+                       MAX(check_out_time) as session_check_out
+                FROM SITE_VISIT_SESSIONS
+                {svs_where}
+                GROUP BY Employee, site_id, {("custom_visit_id," if has_custom_col else "")} DATE(check_in_time)
+            ) svs ON (
+                (svs.Employee = r.employee_oid OR svs.Employee = e.oid OR svs.Employee = e.emp_code)
+                AND {svs_join_cond}
+                AND svs.s_date = DATE(COALESCE(r.visit_date, r.created_on))
+            )
+            {outer_where}
+            ORDER BY r.created_on DESC
+        """
+        params = svs_params + outer_params
         cursor.execute(query, params)
 
         rows = cursor.fetchall()

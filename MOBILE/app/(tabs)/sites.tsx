@@ -12,6 +12,7 @@ import { Input } from '../../components/ui/Input';
 import { Card } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
 import { SwipeableBackWrapper } from '../../components/SwipeableBackWrapper';
+import { FlowHintBanner } from '../../components/ui/FlowHintBanner';
 
 export default function SitesScreen() {
   const { colors, isDark } = useTheme();
@@ -111,6 +112,11 @@ export default function SitesScreen() {
           contentContainerStyle={styles.scrollContent}
           refreshControl={<RefreshControl refreshing={loading} onRefresh={fetchSitesData} tintColor={colors.text} />}
         >
+          <FlowHintBanner
+            title={t('flow_guide_title')}
+            message={t('flow_sites_tab')}
+            style={{ marginBottom: 12 }}
+          />
           {Object.keys(filteredGroupedSites).length === 0 ? (
             <Card style={styles.emptyCard}>
               <Building color={colors.textMuted} size={32} />

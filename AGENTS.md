@@ -1,15 +1,26 @@
 # Field Officer Project Instructions
 
-## Trigger: "continue with field officer task"
+## Trigger: "continue with field officer task" or "continue"
 
 Whenever the user starts this project and enters:
-> **"continue with field officer task"**
+> **"continue with field officer task"** or **"continue"**
 
-The assistant must immediately start the following task that was previously terminated:
+The assistant must immediately resume the active task:
 
 ---
 
-# Task: Implement Patrolling Checklist Flow
+# Active Task: Tour Recent Completion Line on Tour Card
+## Requirement:
+Add a line on the tour card in `MOBILE/app/visits/tours/tour-select.tsx` showing when the tour was completed recently with date and time:
+- Example: `"This tour is done on 30/11/2026 at 4:45 PM"` (or `"Last completed on 30/11/2026 at 4:45 PM"`).
+- **Show that line for that day only**: If the tour was completed today, show today's completion date and time.
+- If it is the next day and the tour has not yet been done today, do not show the previous day's completion (or show the recent completion according to the new day once completed).
+- Source the completion timestamp from `last_completed_at` returned by the backend (`FIELD_OFFICER_TOUR_VISITS` table) and/or local draft completion history.
+- Ensure format matches `DD/MM/YYYY at hh:mm A` (e.g., `30/11/2026 at 4:45 PM`).
+
+---
+
+# Baseline Task: Implement Patrolling Checklist Flow
 
 ## Objective
 Update the existing Field Officer React Native / Expo application (`MOBILE`) and FastAPI backend (`WEB/backend`) so that the Patrolling Tour and Checkpoint Checklist workflow is fully implemented and operational.

@@ -60,6 +60,7 @@ import { getPunchRecords } from '../../services/db';
 import { getConsentSetting } from '../../services/db';
 import { fuzzyFilter } from '../../utils/fuzzySearch';
 import { Config } from '../../constants/Config';
+import { FlowHintBanner } from '../../components/ui/FlowHintBanner';
 
 export default function DashboardScreen() {
   const { user, profileImage } = useAuth();
@@ -566,6 +567,7 @@ export default function DashboardScreen() {
   useFocusEffect(
     useCallback(() => {
       updateGreeting();
+      setImageLoadFailed(false);
       fetchDashboardData(false);
     }, [])
   );
@@ -825,9 +827,37 @@ export default function DashboardScreen() {
           </View>
         </TouchableOpacity>
 
+        {/* NEXT STEP FLOW GUIDE */}
+        <FlowHintBanner
+          title={t('flow_next_step_title')}
+          tone={!hasProfilePhoto ? 'warning' : isCheckedIn ? 'success' : 'info'}
+          message={
+            !hasProfilePhoto
+              ? t('flow_dash_upload_photo')
+              : !isCheckedIn
+              ? t('flow_dash_start_session')
+              : onlyPendingPlannedVisits.length > 0
+              ? t('flow_dash_active_planned')
+              : t('flow_dash_active_ready')
+          }
+          onPress={
+            !hasProfilePhoto
+              ? () => router.push({ pathname: '/settings', params: { autoUpload: 'true' } })
+              : !isCheckedIn
+              ? handleDutyCardPress
+              : onlyPendingPlannedVisits.length > 0
+              ? () => router.push('/visits?tab=pending')
+              : undefined
+          }
+          style={{ marginBottom: 14 }}
+        />
+
         {/* 5. CREATE VISITS CARD */}
         <View style={[styles.standardCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <Text style={[styles.sectionTitle, { color: colors.primary }]}>{(t('create_visits') || 'CREATE VISITS').toUpperCase()}</Text>
+          <Text style={{ fontSize: 12, color: colors.textSecondary, marginTop: -8, marginBottom: 12 }}>
+            {t('flow_create_visits_sub')}
+          </Text>
 
           <View style={styles.gridItemsRow}>
             {/* Existing Client Visit -> Clients */}
@@ -872,6 +902,9 @@ export default function DashboardScreen() {
         {/* 5. VISITS SECTION */}
         <View style={[styles.standardCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <Text style={[styles.sectionTitle, { color: colors.primary }]}>{(t('visits') || 'VISITS').toUpperCase()}</Text>
+          <Text style={{ fontSize: 12, color: colors.textSecondary, marginTop: -8, marginBottom: 12 }}>
+            {t('flow_visits_sub')}
+          </Text>
 
           <View style={styles.gridItemsRow}>
             {/* Planned Visits */}
@@ -915,7 +948,9 @@ export default function DashboardScreen() {
               activeOpacity={0.85}
               onPress={() => {
                 if (!checkDutyAccess('viewing patrolling tours')) return;
-                router.push('/visits/tours/tour-select');
+                router.push({
+                  pathname: '/visits/tours/tour-select',
+                });
               }}
               style={styles.gridItem}
             >
@@ -1021,8 +1056,6 @@ export default function DashboardScreen() {
             <View style={styles.gridItem} />
           </View>
         </View>
-
-        <Text style={[styles.copyrightText, { color: colors.textMuted }]}>❖ 2026 HUMANKIND TECHNOLOGY</Text>
       </ScrollView>
 
       {/* PLAN VISIT MODAL (OPENED VIA EXISTING CLIENT OR NEW CLIENT BUTTON) */}

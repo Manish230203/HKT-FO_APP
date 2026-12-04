@@ -4,15 +4,14 @@
     "slug": "fo-mobile",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
-
+    "icon": "./assets/app-icon-v2.png",
     "scheme": "vigiloo",
-    "userInterfaceStyle": "dark",
+    "userInterfaceStyle": "light",
     "ios": {
       "bundleIdentifier": "com.humankind.vigilofo",
       "buildNumber": "1.0.0",
       "supportsTablet": true,
-      "icon": "./assets/icon.png",
+      "icon": "./assets/app-icon-v2.png",
       "infoPlist": {
         "UIBackgroundModes": [
           "location",
@@ -30,8 +29,8 @@
     "android": {
       "package": "com.humankind.vigilofo",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#010F22"
+        "foregroundImage": "./assets/adaptive-icon-v2.png",
+        "backgroundColor": "#010A16"
       },
       "permissions": [
         "CAMERA",
@@ -52,7 +51,7 @@
       ]
     },
     "web": {
-      "favicon": "./assets/favicon.png",
+      "favicon": "./assets/favicon-v2.png",
       "bundler": "metro"
     },
     "plugins": [
@@ -82,9 +81,9 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/splash.png",
+          "image": "./assets/splash-v2.png",
           "resizeMode": "contain",
-          "backgroundColor": "#010F22"
+          "backgroundColor": "#010A16"
         }
       ]
     ],

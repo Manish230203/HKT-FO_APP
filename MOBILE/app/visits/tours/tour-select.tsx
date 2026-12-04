@@ -29,7 +29,9 @@ import {
 } from 'lucide-react-native';
 import { useTheme } from '../../../context/ThemeContext';
 import { useLanguage } from '../../../context/LanguageContext';
+import { useAuth } from '../../../context/AuthContext';
 import { CustomAlertModal } from '../../../components/ui/CustomAlertModal';
+import { FlowHintBanner } from '../../../components/ui/FlowHintBanner';
 import {
   getQuickLocation,
   TourItem,
@@ -49,6 +51,7 @@ export default function TourSelectScreen() {
   const router = useRouter();
   const { colors, isDark } = useTheme();
   const { t } = useLanguage();
+  const { user } = useAuth();
 
   const params = useLocalSearchParams<{
     siteId?: string;
@@ -59,10 +62,10 @@ export default function TourSelectScreen() {
     plannedId?: string;
   }>();
 
-  const siteId = params.siteId ? parseInt(params.siteId, 10) : undefined;
   const customVisitId = params.customVisitId ? parseInt(params.customVisitId, 10) : undefined;
-  const isGlobalTourView = !siteId && !customVisitId;
-  const siteName = params.siteName ? decodeURIComponent(params.siteName) : (customVisitId ? 'Custom Site' : 'Site Location');
+  const siteId = params.siteId ? parseInt(params.siteId, 10) : undefined;
+  const isGlobalTourView = !customVisitId;
+  const siteName = params.siteName ? decodeURIComponent(params.siteName) : '';
   const clientName = params.clientName ? decodeURIComponent(params.clientName) : '';
   const sessionId = params.sessionId ? parseInt(params.sessionId, 10) : undefined;
   const plannedId = params.plannedId || '';
@@ -72,7 +75,7 @@ export default function TourSelectScreen() {
   const [tours, setTours] = useState<TourItem[]>([]);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [activeDrafts, setActiveDrafts] = useState<Record<number, TourDraft>>({});
-  const [completedDrafts, setCompletedDrafts] = useState<Record<number, string>>({});
+  const [completedDrafts, setCompletedDrafts] = useState<Record<string, string>>({});
   const [startingTourOid, setStartingTourOid] = useState<number | null>(null);
 
   const [activeTourAlert, setActiveTourAlert] = useState<{
@@ -95,19 +98,56 @@ export default function TourSelectScreen() {
     message: '',
   });
 
-  const formatCompletedTime = (dateStr?: string | null): string => {
-    if (!dateStr) return '';
-    try {
-      const d = new Date(dateStr);
-      if (isNaN(d.getTime())) {
-        const parts = dateStr.split(' ');
-        if (parts.length > 1) return parts[1].substring(0, 5);
-        return dateStr;
+  const parseDateSafe = (dateStr?: string | null): Date | null => {
+    if (!dateStr) return null;
+    const trimmed = dateStr.trim();
+    if (!trimmed) return null;
+    const normalized =
+      trimmed.includes(' ') && !trimmed.includes('T')
+        ? trimmed.replace(' ', 'T')
+        : trimmed;
+    const d = new Date(normalized);
+    return isNaN(d.getTime()) ? null : d;
+  };
+
+  const isSameLocalDay = (d: Date, ref: Date = new Date()): boolean => {
+    return (
+      d.getFullYear() === ref.getFullYear() &&
+      d.getMonth() === ref.getMonth() &&
+      d.getDate() === ref.getDate()
+    );
+  };
+
+  const formatTodayCompletionDateTime = (dateStr?: string | null): string | null => {
+    const d = parseDateSafe(dateStr);
+    if (!d || !isSameLocalDay(d)) return null;
+
+    const day = String(d.getDate()).padStart(2, '0');
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const year = d.getFullYear();
+    let hours = d.getHours();
+    const minutes = String(d.getMinutes()).padStart(2, '0');
+    const ampm = hours >= 12 ? 'PM' : 'AM';
+    hours = hours % 12;
+    if (hours === 0) hours = 12;
+
+    return `${day}/${month}/${year} at ${hours}:${minutes} ${ampm}`;
+  };
+
+  const getLatestTodayTimestamp = (timestamps: Array<string | null | undefined>): string | null => {
+    const now = new Date();
+    let latestTime = -1;
+    let latestRaw: string | null = null;
+
+    for (const raw of timestamps) {
+      const parsed = parseDateSafe(raw);
+      if (parsed && isSameLocalDay(parsed, now) && parsed.getTime() > latestTime) {
+        latestTime = parsed.getTime();
+        latestRaw = raw || null;
       }
-      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
-    } catch {
-      return dateStr;
     }
+
+    return latestRaw;
   };
 
   const loadData = useCallback(async () => {
@@ -115,9 +155,7 @@ export default function TourSelectScreen() {
       setLoading(true);
       let tourList: TourItem[] = [];
 
-      if (siteId) {
-        tourList = await getAssignedToursForSite(siteId);
-      } else if (customVisitId) {
+      if (customVisitId) {
         tourList = await getAssignedToursForCustomVisit(customVisitId);
       } else {
         tourList = await getAllDatabaseTours();
@@ -125,10 +163,12 @@ export default function TourSelectScreen() {
 
       setTours(tourList);
 
-      // Check existing drafts for resume & recent completion
+      // Check existing drafts for resume & today's recent completion
       const drafts = await getActiveTourDrafts();
       const draftMap: Record<number, TourDraft> = {};
-      const completedMap: Record<number, string> = {};
+      const completedMap: Record<string, string> = {};
+      const now = new Date();
+
       drafts.forEach((d) => {
         if (
           isGlobalTourView ||
@@ -138,7 +178,16 @@ export default function TourSelectScreen() {
           if (d.sync_status === 'in_progress') {
             draftMap[d.tour_oid] = d;
           } else if (d.completed_at) {
-            completedMap[d.tour_oid] = d.completed_at;
+            const compDate = parseDateSafe(d.completed_at);
+            if (compDate && isSameLocalDay(compDate, now)) {
+              const keys = [`${d.tour_oid}_${d.site_id || 0}`, String(d.tour_oid)];
+              for (const k of keys) {
+                const prevDate = parseDateSafe(completedMap[k]);
+                if (!prevDate || compDate.getTime() > prevDate.getTime()) {
+                  completedMap[k] = d.completed_at;
+                }
+              }
+            }
           }
         }
       });
@@ -340,9 +389,7 @@ export default function TourSelectScreen() {
             Tours
           </Text>
           <Text style={[styles.headerSubtitle, { color: subTextColor }]}>
-            {isGlobalTourView
-              ? 'Browse & execute tours configured in database'
-              : 'Select an assigned tour'}
+            Browse & execute tours in your branch
           </Text>
         </View>
       </View>
@@ -352,43 +399,29 @@ export default function TourSelectScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#3B82F6" />}
         showsVerticalScrollIndicator={false}
       >
-        {/* If Specific Site: Show Site Card. If Global: Show Search Bar */}
-        {!isGlobalTourView ? (
-          <View style={[styles.siteCard, { backgroundColor: cardBg, borderColor: cardBorder }]}>
-            <View style={styles.siteCardHeader}>
-              <View style={styles.siteIconBox}>
-                <Building2 color="#3B82F6" size={22} />
-              </View>
-              <View style={{ flex: 1, marginLeft: 12 }}>
-                <Text style={[styles.siteNameText, { color: textColor }]} numberOfLines={1}>
-                  {siteName}
-                </Text>
-                {clientName ? (
-                  <Text style={[styles.clientNameText, { color: subTextColor }]} numberOfLines={1}>
-                    {clientName}
-                  </Text>
-                ) : null}
-              </View>
-            </View>
-          </View>
-        ) : (
-          <View style={[styles.searchContainer, { backgroundColor: cardBg, borderColor: cardBorder }]}>
-            <Search color={subTextColor} size={18} style={{ marginRight: 8 }} />
-            <TextInput
-              style={[styles.searchInput, { color: textColor }]}
-              placeholder="Search tours, sites, or clients..."
-              placeholderTextColor={subTextColor}
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              clearButtonMode="while-editing"
-            />
-            {searchQuery.length > 0 && (
-              <TouchableOpacity onPress={() => setSearchQuery('')} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                <X color={subTextColor} size={16} />
-              </TouchableOpacity>
-            )}
-          </View>
-        )}
+        <FlowHintBanner
+          title={t('flow_guide_title')}
+          message={t('flow_tour_select')}
+          style={{ marginBottom: 14 }}
+        />
+
+        {/* Search Bar across all Branch Tours */}
+        <View style={[styles.searchContainer, { backgroundColor: cardBg, borderColor: cardBorder }]}>
+          <Search color={subTextColor} size={18} style={{ marginRight: 8 }} />
+          <TextInput
+            style={[styles.searchInput, { color: textColor }]}
+            placeholder="Search tours, sites, or clients..."
+            placeholderTextColor={subTextColor}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            clearButtonMode="while-editing"
+          />
+          {searchQuery.length > 0 && (
+            <TouchableOpacity onPress={() => setSearchQuery('')} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+              <X color={subTextColor} size={16} />
+            </TouchableOpacity>
+          )}
+        </View>
 
         {/* Section Title */}
         <View style={styles.sectionHeader}>
@@ -426,7 +459,7 @@ export default function TourSelectScreen() {
 
             return (
               <View
-                key={`tour_${tour.tour_oid}`}
+                key={`tour_${tour.tour_oid}_${tour.site_id || 0}`}
                 style={[
                   styles.tourCard,
                   {
@@ -468,8 +501,8 @@ export default function TourSelectScreen() {
 
                     {/* Client Name | Site Name separated by pipe '|' */}
                     {(() => {
-                      const client = tour.client_name ? String(tour.client_name).trim() : '';
-                      const site = tour.site_name ? String(tour.site_name).trim() : '';
+                      const client = (tour.client_name || clientName || (user?.client_name || '')).trim();
+                      const site = (tour.site_name || siteName || '').trim();
                       const locationText = client && site
                         ? `${client} | ${site}`
                         : client || site || 'Assigned Site';
@@ -483,11 +516,16 @@ export default function TourSelectScreen() {
                   </View>
                 </View>
 
-                {/* Recently Done Banner Line */}
+                {/* Today's Recent Completion Banner Line */}
                 {(() => {
-                  const recentTime = tour.last_completed_at || completedDrafts[tour.tour_oid];
-                  if (!recentTime || hasActiveDraft) return null;
-                  const formatted = formatCompletedTime(recentTime);
+                  if (hasActiveDraft) return null;
+                  const recentTime = getLatestTodayTimestamp([
+                    tour.last_completed_at,
+                    completedDrafts[`${tour.tour_oid}_${tour.site_id || 0}`],
+                    !tour.site_id ? completedDrafts[String(tour.tour_oid)] : undefined,
+                  ]);
+                  const formatted = formatTodayCompletionDateTime(recentTime);
+                  if (!formatted) return null;
                   return (
                     <View
                       style={[
@@ -505,7 +543,7 @@ export default function TourSelectScreen() {
                           { color: isDark ? '#34D399' : '#059669' },
                         ]}
                       >
-                        This tour is recently done{formatted ? ` at ${formatted}` : ''}
+                        This tour is done on {formatted}
                       </Text>
                     </View>
                   );

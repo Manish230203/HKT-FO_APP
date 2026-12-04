@@ -61,7 +61,7 @@ export const Colors = {
 };
 
 export const THEME = {
-  ...Colors.dark, // Default to dark theme like APL mobile
+  ...Colors.light, // Default to light theme; user can switch to dark theme in Settings
   gradients: {
     primary: ['#1A237E', '#3949AB'],
     secondary: ['#10B981', '#059669'],
@@ -98,7 +98,7 @@ export const THEME = {
 };
 
 export const getTheme = (mode: 'dark' | 'light') => {
-  const palette = Colors[mode] || Colors.dark;
+  const palette = Colors[mode] || Colors.light;
   return {
     ...palette,
     gradients: THEME.gradients,

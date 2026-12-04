@@ -307,7 +307,10 @@ export default function CreateGeneralVisitScreen() {
   const handleAlertDismiss = () => {
     setAlertInfo((prev) => ({ ...prev, visible: false }));
     if (alertInfo.type === 'success') {
-      router.replace('/visits?tab=completed');
+      if (router.canDismiss()) {
+        router.dismissAll();
+      }
+      router.push('/visits?tab=completed&fromSubmit=1');
     }
   };
 

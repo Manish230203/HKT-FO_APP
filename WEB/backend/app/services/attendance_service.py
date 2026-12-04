@@ -3133,7 +3133,7 @@ def get_profile_logic(empOid: Any):
 
             SELECT 
 
-                e.name, e.emp_code, e.email, e.mobile, e.date_of_joining, e.active, e.SITE as site_id, e.COMPANY as company_id,
+                e.oid, e.name, e.emp_code, e.email, e.mobile, e.date_of_joining, e.active, e.SITE as site_id, e.COMPANY as company_id,
 
                 COALESCE(d.name, '') as designation,
 

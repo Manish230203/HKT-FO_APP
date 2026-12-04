@@ -14,7 +14,7 @@ import {
   StatusBar,
   KeyboardAvoidingView,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import {
   ArrowLeft,
@@ -33,7 +33,6 @@ import {
   Send,
   Flashlight,
   FlashlightOff,
-  Keyboard,
   Info,
   LogOut,
 } from 'lucide-react-native';
@@ -44,9 +43,12 @@ import * as Haptics from 'expo-haptics';
 import { useTheme } from '../../../context/ThemeContext';
 import { useLanguage } from '../../../context/LanguageContext';
 import { CustomAlertModal } from '../../../components/ui/CustomAlertModal';
+import { FlowHintBanner } from '../../../components/ui/FlowHintBanner';
+import api from '../../../services/api';
 import {
   getQuickLocation,
   getHighAccuracyLocation,
+  warmUpLocation,
   haversineDistanceMeters,
   TourDraft,
   TourCheckpoint,
@@ -56,6 +58,9 @@ import {
   getTourDraft,
   saveTourDraft,
   startTourVisit,
+  getTourBlueprint,
+  completeTourVisit,
+  deleteTourDraft,
   verifyCheckpointOnServer,
   submitCheckpointResponses,
   uploadTourEvidence,
@@ -70,6 +75,7 @@ export default function TourExecuteScreen() {
   const params = useLocalSearchParams<{
     executionUuid: string;
     tourOid: string;
+    tourVisitOid?: string;
     siteId?: string;
     siteName?: string;
     customVisitId?: string;
@@ -86,10 +92,11 @@ export default function TourExecuteScreen() {
   const sessionId = params.sessionId ? parseInt(params.sessionId, 10) : undefined;
   const plannedId = params.plannedId || '';
 
+  const insets = useSafeAreaInsets();
   const [draft, setDraft] = useState<TourDraft | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState<boolean>(false);
-  const [verifying, setVerifying] = useState<boolean>(false);
+  const [verifyingCpOid, setVerifyingCpOid] = useState<number | null>(null);
 
   // Active expanded checkpoint for viewing checklist
   const [expandedCpOid, setExpandedCpOid] = useState<number | null>(null);
@@ -99,8 +106,6 @@ export default function TourExecuteScreen() {
   const [qrModalVisible, setQrModalVisible] = useState<boolean>(false);
   const [activeScanningCp, setActiveScanningCp] = useState<TourCheckpoint | null>(null);
   const [torchOn, setTorchOn] = useState<boolean>(false);
-  const [manualCodeModal, setManualCodeModal] = useState<boolean>(false);
-  const [manualCodeInput, setManualCodeInput] = useState<string>('');
 
   // Custom Alert Modal State (replaces translucent iOS alert dialogs)
   const [alertModal, setAlertModal] = useState<{
@@ -120,35 +125,129 @@ export default function TourExecuteScreen() {
     message: '',
   });
 
-  // Load draft on screen mount
+  // Load or auto-recover draft on screen mount
   useEffect(() => {
+    let isMounted = true;
+    void warmUpLocation();
     (async () => {
       try {
         setLoading(true);
-        const d = await getTourDraft(executionUuid);
+        let d = executionUuid ? await getTourDraft(executionUuid) : null;
+
+        // Auto-Recovery: if local draft file is missing, restore blueprint and draft from backend/database
+        if (!d) {
+          const effectiveTourOid = params.tourOid ? parseInt(params.tourOid, 10) : undefined;
+          let activeTourData: any = null;
+
+          if (!effectiveTourOid) {
+            try {
+              const activeRes = await api.get('/v1/tours/active-tour');
+              if (activeRes.data && activeRes.data.success && activeRes.data.active_tour) {
+                activeTourData = activeRes.data.active_tour;
+              }
+            } catch (err) {
+              console.warn('Could not query active tour on recovery:', err);
+            }
+          }
+
+          const targetTourOid = effectiveTourOid || (activeTourData?.tour_oid ? parseInt(activeTourData.tour_oid, 10) : undefined);
+
+          if (targetTourOid) {
+            try {
+              const bp = await getTourBlueprint(targetTourOid);
+              if (bp && isMounted) {
+                const initialCheckpoints: Record<number, any> = {};
+                (bp.checkpoints || []).forEach((cp) => {
+                  initialCheckpoints[cp.oid] = {
+                    checkpoint_oid: cp.oid,
+                    status: 'active',
+                    verification_status: 'unverified',
+                    responses: {},
+                  };
+                });
+
+                d = {
+                  execution_uuid: executionUuid || activeTourData?.execution_uuid || generateUUID(),
+                  tour_visit_oid: params.tourVisitOid ? parseInt(params.tourVisitOid, 10) : activeTourData?.tour_visit_oid,
+                  tour_oid: targetTourOid,
+                  tour_title: bp.title || activeTourData?.tour_title || 'Ongoing Tour',
+                  site_id: siteId || activeTourData?.site_id,
+                  custom_visit_id: customVisitId || activeTourData?.custom_visit_id,
+                  site_name: siteName || activeTourData?.site_name || '',
+                  client_name: clientName || activeTourData?.client_name || '',
+                  session_id: sessionId || activeTourData?.session_id,
+                  started_at: activeTourData?.started_at || new Date().toISOString(),
+                  sync_status: 'in_progress',
+                  checkpoints: initialCheckpoints,
+                  blueprint: bp,
+                  last_saved_at: new Date().toISOString(),
+                  version: 1,
+                };
+                await saveTourDraft(d);
+              }
+            } catch (bpErr) {
+              console.error('Failed to auto-recover tour draft from blueprint:', bpErr);
+            }
+          }
+        }
+
+        if (!isMounted) return;
+
         if (d) {
           setDraft(d);
           // Set first active or incomplete checkpoint as expanded
-          const activeCp = d.blueprint.checkpoints.find(
+          const activeCp = (d.blueprint?.checkpoints || []).find(
             (cp) => d.checkpoints[cp.oid]?.status === 'active'
           );
           if (activeCp) {
             setExpandedCpOid(activeCp.oid);
           } else {
-            setExpandedCpOid(d.blueprint.checkpoints[0]?.oid || null);
+            setExpandedCpOid(d.blueprint?.checkpoints?.[0]?.oid || null);
           }
         } else {
-          Alert.alert('Draft Not Found', 'Could not locate active tour draft.', [
-            { text: 'Go Back', onPress: () => router.back() },
-          ]);
+          // Both local draft and blueprint recovery failed
+          setAlertModal({
+            visible: true,
+            title: 'Tour Draft Missing',
+            message: 'Could not locate the active tour draft on this device. Would you like to check out and finalize this tour from the server, or go back?',
+            type: 'error',
+            confirmText: 'Check Out & End Tour',
+            cancelText: 'Go Back',
+            confirmVariant: 'danger',
+            buttonLayout: 'column',
+            onConfirm: async () => {
+              setAlertModal((prev) => ({ ...prev, visible: false }));
+              try {
+                const activeRes = await api.get('/v1/tours/active-tour');
+                const tvOid = activeRes.data?.active_tour?.tour_visit_oid || params.tourVisitOid;
+                if (tvOid) {
+                  await completeTourVisit(tvOid, {
+                    execution_uuid: executionUuid || activeRes.data?.active_tour?.execution_uuid,
+                    notes: 'Checked out due to missing local draft',
+                  });
+                }
+              } catch (forceEndErr) {
+                console.warn('Error force ending tour:', forceEndErr);
+              }
+              router.back();
+            },
+            onClose: () => {
+              setAlertModal((prev) => ({ ...prev, visible: false }));
+              router.back();
+            },
+          });
         }
       } catch (e) {
         console.error('Error loading draft in execute:', e);
       } finally {
-        setLoading(false);
+        if (isMounted) setLoading(false);
       }
     })();
-  }, [executionUuid]);
+
+    return () => {
+      isMounted = false;
+    };
+  }, [executionUuid, params.tourOid]);
 
   // Persist updated draft
   const persistDraftUpdate = async (updated: TourDraft) => {
@@ -184,6 +283,7 @@ export default function TourExecuteScreen() {
     if (cp.verification_mode === 'GPS_ONLY') {
       executeGpsVerification(cp);
     } else {
+      void warmUpLocation();
       setActiveScanningCp(cp);
       setQrModalVisible(true);
     }
@@ -191,7 +291,7 @@ export default function TourExecuteScreen() {
 
   const executeGpsVerification = async (cp: TourCheckpoint) => {
     try {
-      setVerifying(true);
+      setVerifyingCpOid(cp.oid);
       if (Platform.OS !== 'web') {
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
       }
@@ -220,10 +320,10 @@ export default function TourExecuteScreen() {
         const localDistance = haversineDistanceMeters(lat, lng, targetLat, targetLng);
         if (localDistance > allowedRadius) {
           Alert.alert(
-            'Location Out of Range',
-            `You are ${Math.round(localDistance)} meters away from this checkpoint. You must be within ${Math.round(allowedRadius)} meters to verify.`
+            'Too Far From Checkpoint',
+            `You are ${Math.round(localDistance)} meters away from '${cp.name}'.\n\nPlease move within ${Math.round(allowedRadius)} meters of the checkpoint and try again.`
           );
-          setVerifying(false);
+          setVerifyingCpOid(null);
           return;
         }
       }
@@ -271,7 +371,7 @@ export default function TourExecuteScreen() {
           last_saved_at: new Date().toISOString(),
         };
 
-        await persistDraftUpdate(updatedDraft);
+        void persistDraftUpdate(updatedDraft);
         setExpandedCpOid(cp.oid);
 
         Alert.alert(
@@ -279,28 +379,31 @@ export default function TourExecuteScreen() {
           `Checkpoint '${cp.name}' verified successfully via GPS! Please complete the inspection questions.`
         );
       } else {
-        const failReason = res?.failure_reason || res?.message || 'Verification rejected by server.';
-        Alert.alert(t('scan_failed_title') || 'Verification Failed', failReason);
+        const failReason = res?.failure_reason || res?.message || 'Unable to verify this checkpoint. Please try again.';
+        Alert.alert('Verification Failed', failReason);
       }
     } catch (e: any) {
       const detail = e?.response?.data?.detail;
-      let msg = 'GPS verification failed';
-      if (typeof detail === 'string') {
+      let msg = 'Could not verify your GPS location for this checkpoint. Please check your location settings and try again.';
+      if (typeof detail === 'string' && detail.trim()) {
         msg = detail;
       } else if (detail && typeof detail === 'object') {
-        msg = detail.message || detail.failure_reason || JSON.stringify(detail);
-      } else if (e?.message) {
+        msg = detail.message || detail.failure_reason || msg;
+      } else if (e?.message && !String(e.message).includes('status code')) {
         msg = e.message;
       }
-      Alert.alert(t('scan_failed_title') || 'Verification Failed', msg);
+      const alertTitle = msg.toLowerCase().includes('too far')
+        ? 'Too Far From Checkpoint'
+        : 'Verification Failed';
+      Alert.alert(alertTitle, msg);
     } finally {
-      setVerifying(false);
+      setVerifyingCpOid(null);
     }
   };
 
   const handleBarcodeScanned = async (scannedCode: string) => {
-    if (!activeScanningCp || verifying) return;
-    setVerifying(true);
+    if (!activeScanningCp || verifyingCpOid !== null) return;
+    setVerifyingCpOid(activeScanningCp.oid);
     setQrModalVisible(false);
 
     try {
@@ -336,10 +439,10 @@ export default function TourExecuteScreen() {
         const localDistance = haversineDistanceMeters(lat, lng, targetLat, targetLng);
         if (localDistance > allowedRadius) {
           Alert.alert(
-            'Location Out of Range',
-            `You are ${Math.round(localDistance)} meters away from this checkpoint. You must be within ${Math.round(allowedRadius)} meters to verify.`
+            'Too Far From Checkpoint',
+            `You are ${Math.round(localDistance)} meters away from '${activeScanningCp.name}'.\n\nPlease move within ${Math.round(allowedRadius)} meters of the checkpoint and try scanning again.`
           );
-          setVerifying(false);
+          setVerifyingCpOid(null);
           setActiveScanningCp(null);
           return;
         }
@@ -392,7 +495,7 @@ export default function TourExecuteScreen() {
           last_saved_at: new Date().toISOString(),
         };
 
-        await persistDraftUpdate(updatedDraft);
+        void persistDraftUpdate(updatedDraft);
         setExpandedCpOid(activeScanningCp.oid);
 
         Alert.alert(
@@ -400,22 +503,30 @@ export default function TourExecuteScreen() {
           `Checkpoint '${activeScanningCp.name}' scanned & verified successfully! You may now fill in the checklist.`
         );
       } else {
-        const failReason = res?.failure_reason || res?.message || 'Verification rejected by server.';
-        Alert.alert(t('scan_failed_title') || 'Verification Failed', failReason);
+        const failReason = res?.failure_reason || res?.message || 'Unable to verify this checkpoint. Please check the QR code and try again.';
+        Alert.alert('Verification Failed', failReason);
       }
     } catch (e: any) {
       const detail = e?.response?.data?.detail;
-      let msg = 'QR verification failed';
-      if (typeof detail === 'string') {
+      let msg = 'Could not verify this checkpoint. Please make sure you are scanning the correct QR code and try again.';
+      if (typeof detail === 'string' && detail.trim()) {
         msg = detail;
       } else if (detail && typeof detail === 'object') {
-        msg = detail.message || detail.failure_reason || JSON.stringify(detail);
-      } else if (e?.message) {
+        msg = detail.message || detail.failure_reason || msg;
+      } else if (e?.message && !String(e.message).includes('status code')) {
         msg = e.message;
       }
-      Alert.alert(t('scan_failed_title') || 'Verification Failed', msg);
+      const lower = msg.toLowerCase();
+      const alertTitle = lower.includes('wrong qr')
+        ? 'Wrong QR Code'
+        : lower.includes('too far')
+        ? 'Too Far From Checkpoint'
+        : lower.includes('no qr')
+        ? 'No QR Code Detected'
+        : 'Verification Failed';
+      Alert.alert(alertTitle, msg);
     } finally {
-      setVerifying(false);
+      setVerifyingCpOid(null);
       setActiveScanningCp(null);
     }
   };
@@ -428,8 +539,10 @@ export default function TourExecuteScreen() {
     }
 
     const currentCp = draft.checkpoints[cpOid] || { checkpoint_oid: cpOid, responses: {} };
+    const matchedCp = draft.blueprint?.checkpoints?.find((c) => c.oid === cpOid);
     const currentResp = currentCp.responses[q.oid] || {
       question_oid: q.oid,
+      question_text: q.text,
       response_value: '',
       comment: '',
       is_critical_violation: false,
@@ -443,6 +556,7 @@ export default function TourExecuteScreen() {
 
     const updatedResp: QuestionResponse = {
       ...currentResp,
+      question_text: currentResp.question_text || q.text,
       response_value: val,
       is_failure: isFailure,
       is_critical_violation: isCriticalViolation,
@@ -455,6 +569,7 @@ export default function TourExecuteScreen() {
         ...draft.checkpoints,
         [cpOid]: {
           ...currentCp,
+          checkpoint_name: currentCp.checkpoint_name || matchedCp?.name,
           responses: {
             ...currentCp.responses,
             [q.oid]: updatedResp,
@@ -742,6 +857,7 @@ export default function TourExecuteScreen() {
       const updatedCheckpoints = { ...draft.checkpoints };
       updatedCheckpoints[cp.oid] = {
         ...cpExec,
+        checkpoint_name: cp.name,
         status: 'completed' as const,
       };
 
@@ -763,37 +879,9 @@ export default function TourExecuteScreen() {
 
       if (remainingIncomplete.length === 0) {
         setExpandedCpOid(null);
-        setAlertModal({
-          visible: true,
-          title: t('all_checkpoints_verified') || 'Tour Completed! All checkpoints verified.',
-          message: t('tour_completed_all_success') || 'You have successfully completed and verified all checkpoints in this tour.',
-          confirmText: t('continue') || 'Proceed to Summary',
-          buttonLayout: 'column',
-          onConfirm: () => {
-            setAlertModal((prev) => ({ ...prev, visible: false }));
-            handleProceedToSummary();
-          },
-          onClose: () => {
-            setAlertModal((prev) => ({ ...prev, visible: false }));
-            handleProceedToSummary();
-          },
-        });
+        handleProceedToSummary();
       } else {
         setExpandedCpOid(remainingIncomplete[0]?.oid || null);
-        setAlertModal({
-          visible: true,
-          title: t('checklist_submitted_title') || 'Checkpoint Completed',
-          message: `Checkpoint '${cp.name}' completed successfully!\n\n${remainingIncomplete.length} checkpoint${remainingIncomplete.length === 1 ? '' : 's'} remaining. You can scan any remaining checkpoint next, or check out now.`,
-          confirmText: 'Check Out Now',
-          cancelText: 'Continue Tour',
-          confirmVariant: 'danger',
-          buttonLayout: 'column',
-          onConfirm: () => {
-            setAlertModal((prev) => ({ ...prev, visible: false }));
-            handleProceedToSummary();
-          },
-          onClose: () => setAlertModal((prev) => ({ ...prev, visible: false })),
-        });
       }
     } catch (e: any) {
       setAlertModal({
@@ -809,8 +897,58 @@ export default function TourExecuteScreen() {
     }
   };
 
+  const handleDirectCheckout = async () => {
+    try {
+      setSubmitting(true);
+      const tvOid = draft?.tour_visit_oid || 0;
+      const effectiveTourOid = draft?.tour_oid || (params.tourOid ? parseInt(params.tourOid, 10) : undefined);
+      const effectiveSiteOid = draft?.site_id || siteId;
+      const effectiveCustomOid = draft?.custom_visit_id || customVisitId;
+      try {
+        await completeTourVisit(tvOid, {
+          execution_uuid: executionUuid,
+          tour_oid: effectiveTourOid,
+          site_oid: effectiveSiteOid,
+          custom_visit_oid: effectiveCustomOid,
+          notes: 'Officer checked out without scanning any checkpoints',
+          checkpoints: {},
+        });
+      } catch (err) {
+        console.warn('Backend completeTourVisit error on 0 checkpoint checkout:', err);
+      }
+      await deleteTourDraft(executionUuid);
+      router.replace('/visits/tours/tour-select');
+    } catch (e: any) {
+      console.error('Error during direct checkout:', e);
+      router.replace('/visits/tours/tour-select');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleCheckoutTourPrompt = () => {
     const isFull = completedCount === totalCount && totalCount > 0;
+
+    // When officer has not scanned any checkpoint (0 completed):
+    // Directly check out without showing the summary page
+    if (completedCount === 0) {
+      setAlertModal({
+        visible: true,
+        title: 'Check Out Tour',
+        message: 'No checkpoints have been scanned. Are you sure you want to check out and exit this tour?',
+        confirmText: 'Yes, Check Out',
+        cancelText: 'Continue Tour',
+        confirmVariant: 'danger',
+        buttonLayout: 'column',
+        onConfirm: () => {
+          setAlertModal((prev) => ({ ...prev, visible: false }));
+          handleDirectCheckout();
+        },
+        onClose: () => setAlertModal((prev) => ({ ...prev, visible: false })),
+      });
+      return;
+    }
+
     setAlertModal({
       visible: true,
       title: isFull ? 'Finalize Patrolling Tour' : 'Check Out Patrolling Tour',
@@ -830,7 +968,7 @@ export default function TourExecuteScreen() {
   };
 
   const handleProceedToSummary = () => {
-    router.replace({
+    router.push({
       pathname: '/visits/tours/tour-summary',
       params: {
         executionUuid: executionUuid,
@@ -944,6 +1082,13 @@ export default function TourExecuteScreen() {
           </View>
         </View>
 
+        <FlowHintBanner
+          title={t('flow_next_step_title')}
+          tone={allCompleted ? 'success' : 'info'}
+          message={allCompleted ? t('flow_tour_execute_done') : t('flow_tour_execute_active')}
+          style={{ marginBottom: 14 }}
+        />
+
         {/* Checkpoint Timeline */}
         <View style={styles.timelineContainer}>
           {checkpointsList.map((cp, index) => {
@@ -973,7 +1118,7 @@ export default function TourExecuteScreen() {
             } else if (isActive) {
               dotBg = '#3B82F6';
               dotBorder = '#60A5FA';
-              cardBorderColor = '#3B82F6';
+              cardBorderColor = 'rgba(59, 130, 246, 0.4)';
             }
 
             return (
@@ -1006,7 +1151,7 @@ export default function TourExecuteScreen() {
                     {
                       backgroundColor: cardBg,
                       borderColor: cardBorderColor,
-                      borderWidth: isActive ? 1.8 : 1,
+                      borderWidth: 1,
                       opacity: 1,
                     },
                   ]}
@@ -1053,11 +1198,11 @@ export default function TourExecuteScreen() {
                       {!isVerified ? (
                         <TouchableOpacity
                           activeOpacity={0.85}
-                          disabled={verifying}
+                          disabled={verifyingCpOid !== null}
                           onPress={() => handleOpenVerification(cp)}
                           style={styles.verifyActionBtn}
                         >
-                          {verifying ? (
+                          {verifyingCpOid === cp.oid ? (
                             <ActivityIndicator size="small" color="#FFFFFF" />
                           ) : cp.verification_mode === 'GPS_ONLY' ? (
                             <>
@@ -1455,14 +1600,32 @@ export default function TourExecuteScreen() {
 
       {/* QR Scanner Modal */}
       <Modal visible={qrModalVisible} animationType="slide" transparent={false}>
-        <SafeAreaView style={styles.scannerSafeArea}>
+        <View
+          style={[
+            styles.scannerSafeArea,
+            {
+              paddingTop: (Platform.OS === 'ios' ? Math.max(insets.top || 0, 54) : Math.max(insets.top || 0, 36)) + 16,
+            },
+          ]}
+        >
+          <StatusBar barStyle="light-content" />
           <View style={styles.scannerHeader}>
-            <TouchableOpacity onPress={() => setQrModalVisible(false)} style={styles.scannerCloseBtn}>
-              <X color="#FFFFFF" size={24} />
+            <TouchableOpacity
+              onPress={() => setQrModalVisible(false)}
+              style={styles.scannerCloseBtn}
+              hitSlop={{ top: 16, bottom: 16, left: 16, right: 16 }}
+              activeOpacity={0.7}
+            >
+              <X color="#FFFFFF" size={22} />
             </TouchableOpacity>
             <Text style={styles.scannerTitle}>Scan Checkpoint QR</Text>
-            <TouchableOpacity onPress={() => setTorchOn(!torchOn)} style={styles.scannerTorchBtn}>
-              {torchOn ? <FlashlightOff color="#FFFFFF" size={22} /> : <Flashlight color="#FFFFFF" size={22} />}
+            <TouchableOpacity
+              onPress={() => setTorchOn(!torchOn)}
+              style={styles.scannerTorchBtn}
+              hitSlop={{ top: 16, bottom: 16, left: 16, right: 16 }}
+              activeOpacity={0.7}
+            >
+              {torchOn ? <FlashlightOff color="#FFFFFF" size={20} /> : <Flashlight color="#FFFFFF" size={20} />}
             </TouchableOpacity>
           </View>
 
@@ -1480,65 +1643,6 @@ export default function TourExecuteScreen() {
             <Text style={styles.scannerHelpText}>
               Align the checkpoint QR code within the frame to verify
             </Text>
-          </View>
-
-          <View style={styles.scannerFooter}>
-            <TouchableOpacity
-              onPress={() => {
-                setQrModalVisible(false);
-                setManualCodeModal(true);
-              }}
-              style={styles.manualEntryBtn}
-            >
-              <Keyboard color="#FFFFFF" size={18} />
-              <Text style={styles.manualEntryText}>Enter Code Manually</Text>
-            </TouchableOpacity>
-          </View>
-        </SafeAreaView>
-      </Modal>
-
-      {/* Manual Code Input Modal */}
-      <Modal visible={manualCodeModal} transparent animationType="fade">
-        <View style={[styles.manualModalOverlay, { backgroundColor: isDark ? 'rgba(0, 0, 0, 0.82)' : 'rgba(0, 0, 0, 0.60)' }]}>
-          <View
-            style={[
-              styles.manualModalCard,
-              {
-                backgroundColor: isDark ? '#0B132B' : '#FFFFFF',
-                borderColor: isDark ? 'rgba(255, 255, 255, 0.14)' : '#E2E8F0',
-                borderWidth: 1.5,
-              },
-            ]}
-          >
-            <Text style={[styles.manualModalTitle, { color: textColor }]}>Enter Checkpoint Code</Text>
-            <TextInput
-              style={[
-                styles.manualInput,
-                { backgroundColor: isDark ? '#1E293B' : '#F1F5F9', color: textColor },
-              ]}
-              placeholder="e.g. CP-101 or ENTRY-GATE-01"
-              placeholderTextColor="#94A3B8"
-              value={manualCodeInput}
-              onChangeText={setManualCodeInput}
-            />
-            <View style={styles.manualModalActions}>
-              <TouchableOpacity
-                onPress={() => setManualCodeModal(false)}
-                style={[styles.manualCancelBtn, { borderColor: cardBorder }]}
-              >
-                <Text style={{ color: subTextColor, fontWeight: '600' }}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={() => {
-                  setManualCodeModal(false);
-                  handleBarcodeScanned(manualCodeInput);
-                  setManualCodeInput('');
-                }}
-                style={styles.manualSubmitBtn}
-              >
-                <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Verify</Text>
-              </TouchableOpacity>
-            </View>
           </View>
         </View>
       </Modal>
@@ -2049,18 +2153,37 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: 16,
-    paddingVertical: 14,
+    paddingTop: Platform.OS === 'android' ? 12 : 8,
+    paddingBottom: 14,
+    zIndex: 10,
   },
   scannerCloseBtn: {
-    padding: 6,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   scannerTitle: {
     color: '#FFFFFF',
     fontSize: 16,
     fontWeight: '700',
+    textAlign: 'center',
+    flex: 1,
+    marginHorizontal: 8,
   },
   scannerTorchBtn: {
-    padding: 6,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   scannerBody: {
     flex: 1,
@@ -2081,65 +2204,5 @@ const styles = StyleSheet.create({
     marginTop: 20,
     textAlign: 'center',
     paddingHorizontal: 30,
-  },
-  scannerFooter: {
-    padding: 20,
-    alignItems: 'center',
-  },
-  manualEntryBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: 'rgba(255, 255, 255, 0.15)',
-    paddingVertical: 12,
-    paddingHorizontal: 24,
-    borderRadius: 10,
-  },
-  manualEntryText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  manualModalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 20,
-  },
-  manualModalCard: {
-    width: '100%',
-    padding: 20,
-    borderRadius: 14,
-    gap: 14,
-  },
-  manualModalTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  manualInput: {
-    borderRadius: 8,
-    padding: 12,
-    fontSize: 14,
-  },
-  manualModalActions: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  manualCancelBtn: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: 8,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  manualSubmitBtn: {
-    flex: 1,
-    backgroundColor: '#3B82F6',
-    paddingVertical: 10,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 });

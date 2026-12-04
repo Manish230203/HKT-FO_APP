@@ -28,6 +28,7 @@ import {
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { validateSiteQr } from '../../services/visitService';
+import { FlowHintBanner } from '../../components/ui/FlowHintBanner';
 import { getSites, Site } from '../../services/siteService';
 import { useLanguage } from '../../context/LanguageContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -214,6 +215,12 @@ export default function ScanChecklistScreen() {
           ) : null}
         </View>
       </View>
+
+      <FlowHintBanner
+        title={t('flow_guide_title')}
+        message={t('flow_scan_site_qr')}
+        style={{ marginHorizontal: 16, marginBottom: 10 }}
+      />
 
       {/* Camera Viewfinder */}
       <View style={styles.cameraWrapper}>

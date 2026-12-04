@@ -925,7 +925,8 @@ def manual_site_check_out_service(
     site_id: Optional[int] = None,
     custom_visit_id: Optional[int] = None,
     latitude: Optional[float] = None,
-    longitude: Optional[float] = None
+    longitude: Optional[float] = None,
+    visit_type: Optional[str] = None
 ) -> Dict[str, Any]:
     query = db.query(SiteVisitSession).filter(
         SiteVisitSession.employee_id == employee_id,
@@ -1132,6 +1133,19 @@ def manual_site_check_out_service(
                             has_existing_report = bool(c.fetchone())
                         except Exception:
                             pass
+
+                    if not has_existing_report:
+                        try:
+                            c.execute("""
+                                SELECT 1 FROM FIELD_OFFICER_PATROL_TOUR_REPORTS 
+                                WHERE custom_visit_id = %s 
+                                  AND (employee_oid = %s OR employee_oid = (SELECT emp_code FROM EMPLOYEE WHERE oid = %s LIMIT 1))
+                                  AND (visit_date = %s OR created_on LIKE %s)
+                                LIMIT 1
+                            """, (open_session.custom_visit_id, employee_id, employee_id, today_str, f"{today_str}%"))
+                            has_existing_report = bool(c.fetchone())
+                        except Exception:
+                            pass
                 elif open_session.site_id:
                     try:
                         c.execute("""
@@ -1171,17 +1185,48 @@ def manual_site_check_out_service(
                         except Exception:
                             pass
 
+                    if not has_existing_report:
+                        try:
+                            c.execute("""
+                                SELECT 1 FROM FIELD_OFFICER_PATROL_TOUR_REPORTS 
+                                WHERE site_id = %s 
+                                  AND (employee_oid = %s OR employee_oid = (SELECT emp_code FROM EMPLOYEE WHERE oid = %s LIMIT 1))
+                                  AND (visit_date = %s OR created_on LIKE %s)
+                                LIMIT 1
+                            """, (open_session.site_id, employee_id, employee_id, today_str, f"{today_str}%"))
+                            has_existing_report = bool(c.fetchone())
+                        except Exception:
+                            pass
+
                 if not has_existing_report:
                     import json
+                    vt_norm = (visit_type or "").strip().upper()
+                    if vt_norm in ("GENERAL", "GENERAL_VISIT", "GENERAL AUDIT"):
+                        target_kind = "GENERAL"
+                        target_table = "FIELD_OFFICER_GENERAL_VISIT_REPORTS"
+                        code_prefix = "OGV"
+                    elif vt_norm in ("NIGHT", "NIGHT_VISIT", "NIGHT ROUND"):
+                        target_kind = "NIGHT"
+                        target_table = "FIELD_OFFICER_NIGHT_VISIT_REPORTS"
+                        code_prefix = "ONV"
+                    elif vt_norm in ("TOUR", "PATROL_TOUR", "PATROLLING TOUR"):
+                        target_kind = "TOUR"
+                        target_table = "FIELD_OFFICER_PATROL_TOUR_REPORTS"
+                        code_prefix = "PTR"
+                    else:
+                        target_kind = "DAY"
+                        target_table = "FIELD_OFFICER_DAY_VISIT_REPORTS"
+                        code_prefix = "ODV"
+
                     # 1. Next oid
-                    c.execute("SELECT oid FROM FIELD_OFFICER_DAY_VISIT_REPORTS WHERE oid REGEXP '^[0-9]+$' ORDER BY CAST(oid AS UNSIGNED) DESC LIMIT 1")
+                    c.execute(f"SELECT oid FROM {target_table} WHERE oid REGEXP '^[0-9]+$' ORDER BY CAST(oid AS UNSIGNED) DESC LIMIT 1")
                     max_r = c.fetchone()
                     if max_r:
                         max_val = max_r["oid"] if isinstance(max_r, dict) else max_r[0]
                         next_num = (int(max_val) + 1) if max_val else 109
                     else:
                         next_num = 109
-                    new_oid = str(next_num)
+                    new_oid = next_num if target_kind == "TOUR" else str(next_num)
 
                     # 2. Officer info
                     c.execute("SELECT name, emp_code FROM EMPLOYEE WHERE oid = %s LIMIT 1", (employee_id,))
@@ -1218,20 +1263,20 @@ def manual_site_check_out_service(
                     date_fmt = now.strftime("%d/%m/%y")
                     visit_seq = 1
                     try:
-                        c.execute("SHOW COLUMNS FROM FIELD_OFFICER_DAY_VISIT_REPORTS LIKE 'custom_visit_id'")
+                        c.execute(f"SHOW COLUMNS FROM {target_table} LIKE 'custom_visit_id'")
                         has_custom_col = bool(c.fetchone())
                     except Exception:
                         has_custom_col = False
 
                     try:
                         if custom_visit_id and has_custom_col:
-                            c.execute("SELECT COUNT(*) as cnt FROM FIELD_OFFICER_DAY_VISIT_REPORTS WHERE custom_visit_id = %s", (custom_visit_id,))
+                            c.execute(f"SELECT COUNT(*) as cnt FROM {target_table} WHERE custom_visit_id = %s", (custom_visit_id,))
                             cnt_r = c.fetchone()
                             if cnt_r:
                                 cnt_v = cnt_r["cnt"] if isinstance(cnt_r, dict) else cnt_r[0]
                                 if cnt_v: visit_seq = int(cnt_v) + 1
                         elif site_id:
-                            c.execute("SELECT COUNT(*) as cnt FROM FIELD_OFFICER_DAY_VISIT_REPORTS WHERE site_id = %s", (site_id,))
+                            c.execute(f"SELECT COUNT(*) as cnt FROM {target_table} WHERE site_id = %s", (site_id,))
                             cnt_r = c.fetchone()
                             if cnt_r:
                                 cnt_v = cnt_r["cnt"] if isinstance(cnt_r, dict) else cnt_r[0]
@@ -1240,7 +1285,7 @@ def manual_site_check_out_service(
                         pass
 
                     seq_str = f"{visit_seq:02d}"
-                    auto_report_id = f"{seq_str}-{c_name}-{s_name}-ODV-{date_fmt}"
+                    auto_report_id = f"{seq_str}-{c_name}-{s_name}-{code_prefix}-{date_fmt}"
 
                     hour = now.hour
                     shift = "Night" if (hour >= 20 or hour < 7) else "Day"
@@ -1250,41 +1295,102 @@ def manual_site_check_out_service(
                     gps_str = f"{lat},{lng}" if (lat and lng) else ""
                     empty_json = json.dumps([])
                     overall_remarks = "Site visit completed via Check-In & Check-Out"
+                    created_on_str = now.strftime("%Y-%m-%d %H:%M:%S")
 
-                    if has_custom_col:
-                        insert_sql = """
-                            INSERT INTO FIELD_OFFICER_DAY_VISIT_REPORTS (
-                                report_id, unit, client_id, site_id, custom_visit_id, visit_date,
-                                visit_type, officer, shift, `check-in_time`, `check-out_time`,
-                                gps, photos, guards, checklist, observations,
-                                suggestions, attachments, status, created_on,
-                                lecture_details, random_checking, overall_remarks, employee_oid, oid
-                            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                        """
-                        params = (
-                            auto_report_id, s_name, client_id, site_id, custom_visit_id, today_str,
-                            "Day Visit", emp_name, shift, checkin_formatted, checkout_formatted,
-                            gps_str, empty_json, empty_json, empty_json, empty_json,
-                            "", empty_json, "Completed", now.isoformat(),
-                            "", "", overall_remarks, str(employee_id), new_oid
-                        )
+                    if target_kind == "GENERAL":
+                        if has_custom_col:
+                            insert_sql = """
+                                INSERT INTO FIELD_OFFICER_GENERAL_VISIT_REPORTS (
+                                    oid, employee_oid, officer, report_id, client_id, client_name,
+                                    site_id, custom_visit_id, site_name, person_visited, reason_of_visit,
+                                    created_on, visit_date, remark, `check-in_time`, `check-out_time`,
+                                    start_time, end_time, gps, photos, attachments
+                                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                            """
+                            params = (
+                                new_oid, str(employee_id), emp_name, auto_report_id, client_id, c_name,
+                                site_id, custom_visit_id, s_name, "", "General Visit",
+                                created_on_str, today_str, overall_remarks, checkin_formatted, checkout_formatted,
+                                checkin_formatted, checkout_formatted, gps_str, empty_json, empty_json
+                            )
+                        else:
+                            insert_sql = """
+                                INSERT INTO FIELD_OFFICER_GENERAL_VISIT_REPORTS (
+                                    oid, employee_oid, officer, report_id, client_id, client_name,
+                                    site_id, site_name, person_visited, reason_of_visit,
+                                    created_on, visit_date, remark, `check-in_time`, `check-out_time`,
+                                    start_time, end_time, gps, photos, attachments
+                                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                            """
+                            params = (
+                                new_oid, str(employee_id), emp_name, auto_report_id, client_id, c_name,
+                                site_id, s_name, "", "General Visit",
+                                created_on_str, today_str, overall_remarks, checkin_formatted, checkout_formatted,
+                                checkin_formatted, checkout_formatted, gps_str, empty_json, empty_json
+                            )
+                    elif target_kind == "TOUR":
+                        if has_custom_col:
+                            insert_sql = """
+                                INSERT INTO FIELD_OFFICER_PATROL_TOUR_REPORTS (
+                                    oid, employee_oid, report_id, unit, client_id, site_id, custom_visit_id,
+                                    visit_date, visit_type, officer, `check-in_time`, `check-out_time`,
+                                    gps, photos, checklist, overall_remarks, status, created_on
+                                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                            """
+                            params = (
+                                new_oid, str(employee_id), auto_report_id, s_name, client_id, site_id, custom_visit_id,
+                                today_str, "Patrolling Tour", emp_name, checkin_formatted, checkout_formatted,
+                                gps_str, empty_json, empty_json, overall_remarks, "Completed", created_on_str
+                            )
+                        else:
+                            insert_sql = """
+                                INSERT INTO FIELD_OFFICER_PATROL_TOUR_REPORTS (
+                                    oid, employee_oid, report_id, unit, client_id, site_id,
+                                    visit_date, visit_type, officer, `check-in_time`, `check-out_time`,
+                                    gps, photos, checklist, overall_remarks, status, created_on
+                                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                            """
+                            params = (
+                                new_oid, str(employee_id), auto_report_id, s_name, client_id, site_id,
+                                today_str, "Patrolling Tour", emp_name, checkin_formatted, checkout_formatted,
+                                gps_str, empty_json, empty_json, overall_remarks, "Completed", created_on_str
+                            )
                     else:
-                        insert_sql = """
-                            INSERT INTO FIELD_OFFICER_DAY_VISIT_REPORTS (
-                                report_id, unit, client_id, site_id, visit_date,
-                                visit_type, officer, shift, `check-in_time`, `check-out_time`,
-                                gps, photos, guards, checklist, observations,
-                                suggestions, attachments, status, created_on,
-                                lecture_details, random_checking, overall_remarks, employee_oid, oid
-                            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                        """
-                        params = (
-                            auto_report_id, s_name, client_id, site_id, today_str,
-                            "Day Visit", emp_name, shift, checkin_formatted, checkout_formatted,
-                            gps_str, empty_json, empty_json, empty_json, empty_json,
-                            "", empty_json, "Completed", now.isoformat(),
-                            "", "", overall_remarks, str(employee_id), new_oid
-                        )
+                        visit_type_label = "Night Visit" if target_kind == "NIGHT" else "Day Visit"
+                        if has_custom_col:
+                            insert_sql = f"""
+                                INSERT INTO {target_table} (
+                                    report_id, unit, client_id, site_id, custom_visit_id, visit_date,
+                                    visit_type, officer, shift, `check-in_time`, `check-out_time`,
+                                    gps, photos, guards, checklist, observations,
+                                    suggestions, attachments, status, created_on,
+                                    lecture_details, random_checking, overall_remarks, employee_oid, oid
+                                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                            """
+                            params = (
+                                auto_report_id, s_name, client_id, site_id, custom_visit_id, today_str,
+                                visit_type_label, emp_name, shift, checkin_formatted, checkout_formatted,
+                                gps_str, empty_json, empty_json, empty_json, empty_json,
+                                "", empty_json, "Completed", created_on_str,
+                                "", "", overall_remarks, str(employee_id), new_oid
+                            )
+                        else:
+                            insert_sql = f"""
+                                INSERT INTO {target_table} (
+                                    report_id, unit, client_id, site_id, visit_date,
+                                    visit_type, officer, shift, `check-in_time`, `check-out_time`,
+                                    gps, photos, guards, checklist, observations,
+                                    suggestions, attachments, status, created_on,
+                                    lecture_details, random_checking, overall_remarks, employee_oid, oid
+                                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                            """
+                            params = (
+                                auto_report_id, s_name, client_id, site_id, today_str,
+                                visit_type_label, emp_name, shift, checkin_formatted, checkout_formatted,
+                                gps_str, empty_json, empty_json, empty_json, empty_json,
+                                "", empty_json, "Completed", created_on_str,
+                                "", "", overall_remarks, str(employee_id), new_oid
+                            )
                     c.execute(insert_sql, params)
 
                 raw_conn.commit()

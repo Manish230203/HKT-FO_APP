@@ -235,7 +235,7 @@ export default function SettingsScreen() {
             >
               <Upload color="#60A5FA" size={16} style={{ marginRight: 8 }} />
               <Text style={styles.uploadProfileText}>
-                {profileImage ? t('change_profile_image') : t('upload_profile_image')}
+                {profileImage && !imageLoadFailed ? t('change_profile_image') : t('upload_profile_image')}
               </Text>
             </TouchableOpacity>
 
@@ -410,7 +410,9 @@ export default function SettingsScreen() {
             </View>
           </View>
 
-          <Text style={styles.copyrightText}>© 2026 HUMANKIND TECHNOLOGY</Text>
+          <Text style={[styles.copyrightText, { color: colors.textMuted || colors.textSecondary }]}>
+            ❖ 2026 HUMANKIND TECHNOLOGY
+          </Text>
         </ScrollView>
 
         {/* FULL EXECUTIVE PROFILE MODAL */}
@@ -485,19 +487,21 @@ export default function SettingsScreen() {
                   {user?.date_of_joining ? new Date(user.date_of_joining).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Aug 29, 2016'}
                 </Text>
 
-                <View style={styles.subDetailBox}>
-                  <Text style={styles.subDetailLabel}>CLIENT</Text>
-                  <Text style={styles.subDetailVal}>{user?.client_name || 'Unique Delta Force Pvt. Ltd.'}</Text>
+                <View style={styles.detailDivider} />
+
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>CLIENT</Text>
+                  <Text style={styles.detailValue}>{user?.client_name || 'Unique Delta Force Pvt. Ltd.'}</Text>
                 </View>
 
-                <View style={styles.subDetailBox}>
-                  <Text style={styles.subDetailLabel}>BRANCH</Text>
-                  <Text style={styles.subDetailVal}>{user?.branch_name || 'Pune'}</Text>
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>BRANCH</Text>
+                  <Text style={styles.detailValue}>{user?.branch_name || 'Pune'}</Text>
                 </View>
 
-                <View style={styles.subDetailBox}>
-                  <Text style={styles.subDetailLabel}>SITE</Text>
-                  <Text style={styles.subDetailVal}>
+                <View style={styles.detailRowLast}>
+                  <Text style={styles.detailLabel}>SITE</Text>
+                  <Text style={styles.detailValue}>
                     {user?.site_name || (user?.site_id === 192 ? 'UDF KASARWADI PUNE' : (user?.site_id ? `Site #${user.site_id}` : 'UDF KASARWADI PUNE'))}
                   </Text>
                 </View>
@@ -778,9 +782,10 @@ const getStyles = (colors: any, isDark: boolean) => StyleSheet.create({
     textAlign: 'center',
     color: '#64748B',
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '800',
     letterSpacing: 0.8,
-    marginTop: 12,
+    marginTop: 20,
+    marginBottom: 10,
   },
 
   /* EXECUTIVE PROFILE MODAL */
@@ -886,24 +891,39 @@ const getStyles = (colors: any, isDark: boolean) => StyleSheet.create({
     color: colors.text,
     marginTop: 4,
   },
-  subDetailBox: {
-    backgroundColor: isDark ? '#1E293B' : colors.surfaceSecondary,
-    borderRadius: 14,
-    padding: 12,
-    marginTop: 10,
+  detailDivider: {
+    height: 1,
+    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)',
+    marginTop: 16,
+    marginBottom: 6,
+  },
+  detailRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.05)',
   },
-  subDetailLabel: {
-    fontSize: 10,
+  detailRowLast: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 12,
+  },
+  detailLabel: {
+    fontSize: 11,
     fontWeight: '800',
     color: colors.textSecondary,
+    letterSpacing: 0.8,
   },
-  subDetailVal: {
-    fontSize: 13,
+  detailValue: {
+    fontSize: 14,
     fontWeight: '700',
     color: colors.text,
+    textAlign: 'right',
+    flexShrink: 1,
+    marginLeft: 16,
   },
   warningBanner: {
     flexDirection: 'row',

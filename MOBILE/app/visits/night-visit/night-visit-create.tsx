@@ -1783,7 +1783,12 @@ export default function CreateNightVisitReportScreen() {
         type={alertInfo.type}
         onClose={() => {
           setAlertInfo({ ...alertInfo, visible: false });
-          if (alertInfo.type === 'success') router.replace('/visits?tab=completed');
+          if (alertInfo.type === 'success') {
+            if (router.canDismiss()) {
+              router.dismissAll();
+            }
+            router.push('/visits?tab=completed&fromSubmit=1');
+          }
         }}
       />
 

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Check, Globe, ArrowLeft } from 'lucide-react-native';
@@ -48,8 +48,8 @@ export default function LanguageSelectionScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      {router.canGoBack() && (
-        <View style={styles.topBar}>
+      <View style={styles.topBar}>
+        {router.canGoBack() && (
           <TouchableOpacity
             style={styles.backButton}
             onPress={() => router.back()}
@@ -57,8 +57,16 @@ export default function LanguageSelectionScreen() {
           >
             <ArrowLeft color={colors.text} size={22} />
           </TouchableOpacity>
+        )}
+        <View style={styles.brandRow}>
+          <Image
+            source={require('../../assets/images/app_logo.png')}
+            style={styles.topLogoImage}
+            resizeMode="contain"
+          />
+          <Text style={styles.brandNameText}>VIGILO-O</Text>
         </View>
-      )}
+      </View>
 
       <View style={styles.content}>
         <View style={styles.header}>
@@ -117,8 +125,27 @@ const getStyles = (colors: any, isDark: boolean) =>
       backgroundColor: colors.background,
     },
     topBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
       paddingHorizontal: 20,
       paddingTop: 10,
+      gap: 12,
+    },
+    brandRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+    },
+    topLogoImage: {
+      width: 40,
+      height: 40,
+      borderRadius: 10,
+    },
+    brandNameText: {
+      fontSize: 16,
+      fontWeight: '900',
+      letterSpacing: 1,
+      color: '#2563EB',
     },
     backButton: {
       width: 40,

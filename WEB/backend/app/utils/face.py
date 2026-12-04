@@ -166,7 +166,14 @@ def is_live_face(img_data=None, image_path=None):
         
     if img is None:
         return False, "Failed to decode image"
-        
+
+    # Resize high-res camera captures before FFT2/Laplacian for fast CPU execution
+    h_orig, w_orig = img.shape[:2]
+    max_liveness_size = 800
+    if max(h_orig, w_orig) > max_liveness_size:
+        scale = max_liveness_size / max(h_orig, w_orig)
+        img = cv2.resize(img, (int(w_orig * scale), int(h_orig * scale)))
+
     # Convert to Grayscale for texture and frequency analysis
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     

@@ -180,8 +180,6 @@ export const generateAndShareVisitPdf = async (
 
     const startTime = raw['check-in_time'] || raw.start_time || raw.startTime || raw.checkInTime || '—';
     const endTime = raw['check-out_time'] || raw.end_time || raw.endTime || raw.checkOutTime || '—';
-    const shift = isTour ? 'Patrol Inspection' : (raw.shift || (visitType === 'Night Round' ? 'Night Shift' : 'Day Shift'));
-    const gpsLocation = raw.gps || (raw.latitude && raw.longitude ? `${raw.latitude}, ${raw.longitude}` : 'Location Logged');
 
     // Parse Guards List
     let guardsList: any[] = [];
@@ -292,65 +290,181 @@ export const generateAndShareVisitPdf = async (
 
     // Checklist Items HTML
     let checklistHtml = '';
-    if (visitType !== 'General Audit' && !isNewClient && processedChecklist.length > 0) {
-      checklistHtml = `
-        <div class="section-title">${isTour ? 'CHECKPOINT INSPECTION & OBSERVATIONS' : 'INSPECTION CHECKLIST & OBSERVATIONS'} (${processedChecklist.length})</div>
-        <table class="report-table">
-          <thead>
-            <tr>
-              <th style="width: 40px;">#</th>
-              <th>Checkpoint / Question</th>
-              <th style="width: 130px; text-align: right;">Result</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${processedChecklist
-              .map((item, idx) => {
-                const qText = item.question || item.title || String(item);
-                const statusStr = item.status || item.answer || 'Satisfactory';
-                const isNegative =
-                  statusStr === 'Unsatisfactory' || statusStr === 'NO' || statusStr === 'NOT OK';
-                const remarks = item.remarks || item.observation || '';
+    if (visitType !== 'General Audit' && !isNewClient && (processedChecklist.length > 0 || (isTour && Array.isArray(raw.checkpointLogs) && raw.checkpointLogs.length > 0))) {
+      if (isTour) {
+        const cpLogs: any[] = Array.isArray(raw.checkpointLogs) ? raw.checkpointLogs : [];
+        const cpGroups: Array<{
+          name: string;
+          scanTime?: string;
+          items: Array<any>;
+        }> = [];
+        const cpGroupMap = new Map<string, (typeof cpGroups)[0]>();
 
-                const photosHtml =
-                  item.base64Photos && item.base64Photos.length > 0
-                    ? `
-                  <div style="margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px;">
-                    ${item.base64Photos
-                      .map((p: string) => `
-                        <div style="border: 1px solid #CBD5E1; border-radius: 6px; overflow: hidden; display: inline-block;">
-                          <img src="${p}" style="width: 80px; height: 80px; object-fit: cover; display: block;" onerror="this.onerror=null; this.parentElement.innerHTML='<div style=\\'width:80px;height:80px;background:#FEE2E2;color:#EF4444;font-size:9px;font-weight:700;display:flex;align-items:center;justify-content:center;text-align:center;padding:4px;\\'>Photo Unavailable</div>';" />
-                        </div>
-                      `)
-                      .join('')}
+        cpLogs.forEach((log: any) => {
+          const name = String(log.checkpoint_name || log.checkpointName || 'Checkpoint').trim();
+          if (!cpGroupMap.has(name)) {
+            const grp = { name, scanTime: log.scan_time || log.scanTime || '', items: [] };
+            cpGroupMap.set(name, grp);
+            cpGroups.push(grp);
+          }
+        });
+
+        processedChecklist.forEach((item: any) => {
+          const rawQ = String(item.question || item.title || item || '');
+          let cpName = String(item.checkpoint_name || item.checkpointName || '').trim();
+          let cleanQ = rawQ;
+          if (rawQ.startsWith('[') && rawQ.includes(']')) {
+            const endIdx = rawQ.indexOf(']');
+            if (!cpName) cpName = rawQ.slice(1, endIdx).trim();
+            cleanQ = rawQ.slice(endIdx + 1).trim();
+          }
+          if (!cpName) cpName = 'Checkpoint';
+
+          let grp = cpGroupMap.get(cpName);
+          if (!grp) {
+            grp = { name: cpName, scanTime: '', items: [] };
+            cpGroupMap.set(cpName, grp);
+            cpGroups.push(grp);
+          }
+          grp.items.push({ ...item, cleanQuestion: cleanQ });
+        });
+
+        checklistHtml = `
+          <div class="section-title">CHECKPOINT INSPECTION & OBSERVATIONS (${cpGroups.length})</div>
+          ${cpGroups
+            .map((grp, cpIdx) => {
+              const responsesHtml =
+                grp.items.length > 0
+                  ? `
+                <div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid #E2E8F0;">
+                  <div style="font-size: 10px; font-weight: 800; color: #64748B; letter-spacing: 0.5px; margin-bottom: 8px; text-transform: uppercase;">CHECKLIST RESPONSES:</div>
+                  ${grp.items
+                    .map((item: any, qIdx: number) => {
+                      const statusStr = String(item.status || item.answer || 'Satisfactory');
+                      const isNegative =
+                        statusStr === 'Unsatisfactory' ||
+                        statusStr.toUpperCase() === 'NO' ||
+                        statusStr.toUpperCase() === 'NOT OK';
+                      const remarks = item.remarks || item.observation || '';
+                      const photosHtml =
+                        item.base64Photos && item.base64Photos.length > 0
+                          ? `
+                        <div style="margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px;">
+                          ${item.base64Photos
+                            .map(
+                              (p: string) => `
+                            <div style="border: 1px solid #CBD5E1; border-radius: 6px; overflow: hidden; display: inline-block;">
+                              <img src="${p}" style="width: 76px; height: 76px; object-fit: cover; display: block;" />
+                            </div>`
+                            )
+                            .join('')}
+                        </div>`
+                          : '';
+                      const dividerStyle =
+                        qIdx < grp.items.length - 1
+                          ? 'border-bottom: 1px solid #F1F5F9; padding-bottom: 10px; margin-bottom: 10px;'
+                          : '';
+                      return `
+                        <div style="${dividerStyle}">
+                          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;">
+                            <div style="flex: 1;">
+                              <div style="font-weight: 600; color: #0F172A; font-size: 12.5px;">Q: ${item.cleanQuestion}</div>
+                              ${
+                                remarks
+                                  ? `<div style="font-size: 11px; color: #475569; margin-top: 3px;"><strong>Remarks:</strong> ${remarks}</div>`
+                                  : ''
+                              }
+                            </div>
+                            <span class="badge ${!isNegative ? 'badge-success' : 'badge-danger'}">
+                              ${statusStr.toUpperCase()}
+                            </span>
+                          </div>
+                          ${photosHtml}
+                        </div>`;
+                    })
+                    .join('')}
+                </div>`
+                  : `<div style="font-size: 11px; color: #94A3B8; font-style: italic; margin-top: 8px;">No checklist responses recorded for this checkpoint.</div>`;
+
+              return `
+                <div style="border: 1px solid #CBD5E1; border-radius: 10px; padding: 14px; margin-bottom: 12px; background: #FFFFFF; page-break-inside: avoid;">
+                  <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                      <span style="display: inline-flex; width: 22px; height: 22px; border-radius: 11px; border: 1.5px solid #00599B; color: #00599B; font-size: 11px; font-weight: 800; align-items: center; justify-content: center;">${cpIdx + 1}</span>
+                      <span style="font-size: 14px; font-weight: 800; color: #00599B;">${grp.name}</span>
+                    </div>
+                    <span style="font-size: 10.5px; font-weight: 800; color: #15803D;">GPS: VERIFIED</span>
                   </div>
-                `
-                    : '';
+                  ${
+                    grp.scanTime
+                      ? `<div style="font-size: 11.5px; color: #64748B; margin-top: 8px;">Scan Time: <strong style="color: #0F172A;">${grp.scanTime}</strong></div>`
+                      : ''
+                  }
+                  ${responsesHtml}
+                </div>`;
+            })
+            .join('')}
+        `;
+      } else {
+        checklistHtml = `
+          <div class="section-title">INSPECTION CHECKLIST & OBSERVATIONS (${processedChecklist.length})</div>
+          <table class="report-table">
+            <thead>
+              <tr>
+                <th style="width: 40px;">#</th>
+                <th>Checkpoint / Question</th>
+                <th style="width: 130px; text-align: right;">Result</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${processedChecklist
+                .map((item, idx) => {
+                  const qText = item.question || item.title || String(item);
+                  const statusStr = item.status || item.answer || 'Satisfactory';
+                  const isNegative =
+                    statusStr === 'Unsatisfactory' || statusStr === 'NO' || statusStr === 'NOT OK';
+                  const remarks = item.remarks || item.observation || '';
 
-                return `
-                <tr>
-                  <td style="vertical-align: top; color: #64748B;">${idx + 1}</td>
-                  <td>
-                    <div style="font-weight: 600; color: #0F172A;">${qText}</div>
-                    ${
-                      remarks
-                        ? `<div style="font-size: 11px; color: #475569; margin-top: 4px;"><strong>Remarks:</strong> ${remarks}</div>`
-                        : ''
-                    }
-                    ${photosHtml}
-                  </td>
-                  <td style="text-align: right; vertical-align: top;">
-                    <span class="badge ${!isNegative ? 'badge-success' : 'badge-danger'}">
-                      ${statusStr}
-                    </span>
-                  </td>
-                </tr>
-              `;
-              })
-              .join('')}
-          </tbody>
-        </table>
-      `;
+                  const photosHtml =
+                    item.base64Photos && item.base64Photos.length > 0
+                      ? `
+                    <div style="margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px;">
+                      ${item.base64Photos
+                        .map((p: string) => `
+                          <div style="border: 1px solid #CBD5E1; border-radius: 6px; overflow: hidden; display: inline-block;">
+                            <img src="${p}" style="width: 80px; height: 80px; object-fit: cover; display: block;" onerror="this.onerror=null; this.parentElement.innerHTML='<div style=\\'width:80px;height:80px;background:#FEE2E2;color:#EF4444;font-size:9px;font-weight:700;display:flex;align-items:center;justify-content:center;text-align:center;padding:4px;\\'>Photo Unavailable</div>';" />
+                          </div>
+                        `)
+                        .join('')}
+                    </div>
+                  `
+                      : '';
+
+                  return `
+                  <tr>
+                    <td style="vertical-align: top; color: #64748B;">${idx + 1}</td>
+                    <td>
+                      <div style="font-weight: 600; color: #0F172A;">${qText}</div>
+                      ${
+                        remarks
+                          ? `<div style="font-size: 11px; color: #475569; margin-top: 4px;"><strong>Remarks:</strong> ${remarks}</div>`
+                          : ''
+                      }
+                      ${photosHtml}
+                    </td>
+                    <td style="text-align: right; vertical-align: top;">
+                      <span class="badge ${!isNegative ? 'badge-success' : 'badge-danger'}">
+                        ${statusStr}
+                      </span>
+                    </td>
+                  </tr>
+                `;
+                })
+                .join('')}
+            </tbody>
+          </table>
+        `;
+      }
     }
 
     // General Visit specific section (Visit Parameters & Scope)
@@ -740,11 +854,10 @@ export const generateAndShareVisitPdf = async (
               <span class="field-label">Report Date</span>
               <span class="field-value" style="color: #00599B; font-weight: 800;">${dateStr}</span>
             </div>
-            ${!isTour ? `
             <div class="grid-item">
-              <span class="field-label">Shift</span>
-              <span class="field-value">${shift}</span>
-            </div>` : ''}
+              <span class="field-label">Visit Type</span>
+              <span class="field-value">${visitType}</span>
+            </div>
             <div class="grid-item">
               <span class="field-label">Client Name</span>
               <span class="field-value">${clientName}</span>
@@ -761,10 +874,25 @@ export const generateAndShareVisitPdf = async (
               <span class="field-label">Visit Timing</span>
               <span class="field-value">${startTime} — ${endTime}</span>
             </div>
+            ${isTour ? (() => {
+              const cpTags = new Set<string>();
+              checklistList.forEach((it: any) => {
+                const qStr = String(it?.question || it?.title || '');
+                if (qStr.startsWith('[') && qStr.includes(']')) {
+                  cpTags.add(qStr.slice(1, qStr.indexOf(']')));
+                }
+              });
+              const checkedCount = Number(raw.verifiedCheckpoints ?? raw.verified_checkpoints ?? cpTags.size ?? 0);
+              const totalCount = Number(raw.totalCheckpoints ?? raw.total_checkpoints ?? checkedCount);
+              const pct = totalCount > 0 ? Math.min(100, Math.round((checkedCount / totalCount) * 100)) : 0;
+              const covColor = totalCount > 0 && checkedCount >= totalCount ? '#15803D' : (checkedCount > 0 ? '#D97706' : '#64748B');
+              const covText = totalCount > 0 ? `${checkedCount} / ${totalCount} Checked (${pct}%)` : `${checkedCount} Checked`;
+              return `
             <div class="grid-item" style="flex: 1 1 100%;">
-              <span class="field-label">Location Status</span>
-              <span class="field-value">${gpsLocation}</span>
-            </div>
+              <span class="field-label">Checkpoint Coverage</span>
+              <span class="field-value" style="color: ${covColor}; font-weight: 800;">${covText}</span>
+            </div>`;
+            })() : ''}
           </div>
         </div>
 

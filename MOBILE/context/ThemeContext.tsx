@@ -16,7 +16,7 @@ interface ThemeContextProps {
 const ThemeContext = createContext<ThemeContextProps | undefined>(undefined);
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = useState<ThemeMode>('dark');
+  const [theme, setThemeState] = useState<ThemeMode>('light');
 
   useEffect(() => {
     loadTheme();
@@ -44,7 +44,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   };
 
   const isDark = theme === 'dark';
-  const colors = Colors[theme] || Colors.dark;
+  const colors = Colors[theme] || Colors.light;
   const themeObj = getTheme(theme);
 
   return (
@@ -59,10 +59,10 @@ export function useTheme() {
   if (!context) {
     // Graceful fallback for components used outside ThemeProvider
     return {
-      theme: 'dark' as ThemeMode,
-      isDark: true,
-      colors: Colors.dark,
-      themeObj: THEME,
+      theme: 'light' as ThemeMode,
+      isDark: false,
+      colors: Colors.light,
+      themeObj: getTheme('light'),
       toggleTheme: async () => {},
       setTheme: async () => {},
     };

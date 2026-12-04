@@ -56,6 +56,7 @@ class SiteCheckOutRequest(BaseModel):
     custom_visit_id: Optional[int] = None
     latitude: Optional[float] = None
     longitude: Optional[float] = None
+    visit_type: Optional[str] = None
 
 
 @router.get("/site-visit/active")
@@ -100,7 +101,8 @@ def manual_site_check_out(
         site_id=payload.site_id,
         custom_visit_id=payload.custom_visit_id,
         latitude=payload.latitude,
-        longitude=payload.longitude
+        longitude=payload.longitude,
+        visit_type=payload.visit_type
     )
     if not res.get("success"):
         return JSONResponse(status_code=400, content=res)

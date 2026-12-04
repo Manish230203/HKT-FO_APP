@@ -31,7 +31,7 @@ def get_db_pool():
         try:
             _db_pool = mysql.connector.pooling.MySQLConnectionPool(
                 pool_name="hk_app_pool",
-                pool_size=5,
+                pool_size=12,
                 pool_reset_session=True,
                 host=DB_HOST,
                 user=DB_USER,
@@ -102,14 +102,14 @@ engine = create_engine(
     SQLALCHEMY_DATABASE_URL,
     connect_args={"init_command": "SET time_zone = '+05:30'"},
     pool_pre_ping=True,
-    pool_size=3,
-    max_overflow=2,
+    pool_size=10,
+    max_overflow=10,
     pool_recycle=1800
 )
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
-def get_patrol_db():
+def get_db():
     db = SessionLocal()
     try:
         yield db
@@ -118,4 +118,6 @@ def get_patrol_db():
         raise
     finally:
         db.close()
+
+get_patrol_db = get_db
 

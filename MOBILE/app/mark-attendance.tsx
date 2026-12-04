@@ -34,6 +34,7 @@ import { useTheme } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
 import { SwipeableBackWrapper } from '../components/SwipeableBackWrapper';
 import { CustomAlertModal } from '../components/ui/CustomAlertModal';
+import { FlowHintBanner } from '../components/ui/FlowHintBanner';
 import { getPunchRecords, savePunchRecord, updatePunchRecordsList, getActiveCheckIns, clearAllActiveCheckIns } from '../services/db';
 import { getActiveSiteVisitSession, checkOutSiteVisit } from '../services/siteService';
 import { getOngoingTour } from '../services/siteTourService';
@@ -74,6 +75,7 @@ export default function MarkAttendanceScreen() {
 
   // GPS Location
   const [location, setLocation] = useState<{ latitude: number; longitude: number } | null>(null);
+  const lastGpsFetchTimeRef = useRef<number>(0);
 
   // Alert Modal State
   const [alertInfo, setAlertInfo] = useState<{
@@ -190,11 +192,15 @@ export default function MarkAttendanceScreen() {
           const lastLoc = await Location.getLastKnownPositionAsync();
           if (lastLoc && lastLoc.coords) {
             setLocation({ latitude: lastLoc.coords.latitude, longitude: lastLoc.coords.longitude });
+            if (lastLoc.timestamp && Date.now() - lastLoc.timestamp < 60000) {
+              lastGpsFetchTimeRef.current = lastLoc.timestamp;
+            }
           }
           // Initiate high accuracy GPS satellite lock warm-up immediately
           const freshLoc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
           if (freshLoc && freshLoc.coords) {
             setLocation({ latitude: freshLoc.coords.latitude, longitude: freshLoc.coords.longitude });
+            lastGpsFetchTimeRef.current = Date.now();
           }
         }
       } catch (locErr) {
@@ -263,6 +269,7 @@ export default function MarkAttendanceScreen() {
               params: {
                 executionUuid: ongoingTour.execution_uuid,
                 tourOid: String(ongoingTour.tour_oid),
+                tourVisitOid: ongoingTour.tour_visit_oid ? String(ongoingTour.tour_visit_oid) : '',
                 siteId: ongoingTour.site_id ? String(ongoingTour.site_id) : '',
                 siteName: encodeURIComponent(ongoingTour.site_name || 'Site Location'),
                 customVisitId: ongoingTour.custom_visit_id ? String(ongoingTour.custom_visit_id) : '',
@@ -357,9 +364,13 @@ export default function MarkAttendanceScreen() {
     return { latitude: null, longitude: null };
   };
 
-  // High-Accuracy GPS satellite fix with loader and graceful timeout
+  // High-Accuracy GPS satellite fix with cached fast-path and bounded timeout
   const acquireAccurateGps = async (): Promise<{ latitude: number | null; longitude: number | null }> => {
     try {
+      if (location && location.latitude && location.longitude && Date.now() - lastGpsFetchTimeRef.current < 60000) {
+        return { latitude: location.latitude, longitude: location.longitude };
+      }
+
       setGpsLoadingText('Acquiring accurate GPS location...');
 
       // 1. Verify foreground location permissions
@@ -379,11 +390,28 @@ export default function MarkAttendanceScreen() {
         return getGracefulFallbackCoordinates();
       }
 
-      // 3. Acquire high-accuracy satellite fix (with 7s timeout)
+      // 3. Fast-path: use recent cached/lastKnown fix if under 60s old
+      const lastLoc = await Location.getLastKnownPositionAsync();
+      if (lastLoc && lastLoc.coords && lastLoc.coords.latitude && lastLoc.coords.longitude) {
+        const ageMs = Date.now() - (lastLoc.timestamp || 0);
+        if (ageMs < 60000) {
+          setLocation({
+            latitude: lastLoc.coords.latitude,
+            longitude: lastLoc.coords.longitude,
+          });
+          lastGpsFetchTimeRef.current = lastLoc.timestamp || Date.now();
+          return {
+            latitude: lastLoc.coords.latitude,
+            longitude: lastLoc.coords.longitude,
+          };
+        }
+      }
+
+      // 4. Acquire fresh satellite fix (bounded to 3s timeout)
       const highPromise = Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.High,
       });
-      const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 7000));
+      const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 3000));
 
       const freshFix = await Promise.race([highPromise, timeoutPromise]);
       if (freshFix && freshFix.coords && freshFix.coords.latitude && freshFix.coords.longitude) {
@@ -391,14 +419,14 @@ export default function MarkAttendanceScreen() {
           latitude: freshFix.coords.latitude,
           longitude: freshFix.coords.longitude,
         });
+        lastGpsFetchTimeRef.current = Date.now();
         return {
           latitude: freshFix.coords.latitude,
           longitude: freshFix.coords.longitude,
         };
       }
 
-      // 4. Fallback to recent last known location if under 3 minutes old
-      const lastLoc = await Location.getLastKnownPositionAsync();
+      // 5. Fallback to last known location if under 3 minutes old
       if (lastLoc && lastLoc.coords && lastLoc.coords.latitude && lastLoc.coords.longitude) {
         const ageMs = Date.now() - (lastLoc.timestamp || 0);
         if (ageMs < 180000) {
@@ -409,7 +437,7 @@ export default function MarkAttendanceScreen() {
         }
       }
 
-      // 5. Graceful fallback (site coordinates or null, NEVER hardcoded Pune)
+      // 6. Graceful fallback (site coordinates or null, NEVER hardcoded Pune)
       return getGracefulFallbackCoordinates();
     } catch (err) {
       console.warn('acquireAccurateGps error:', err);
@@ -425,7 +453,7 @@ export default function MarkAttendanceScreen() {
     try {
       if (cameraRef.current && permission?.granted) {
         const photo = await cameraRef.current.takePictureAsync({
-          quality: 0.5,
+          quality: 0.4,
           skipProcessing: true,
         });
         if (photo && photo.uri) {
@@ -466,6 +494,9 @@ export default function MarkAttendanceScreen() {
     setIsVerifyingPhoto(true);
 
     try {
+      // Launch GPS lock in parallel with face verification so session start doesn't wait sequentially
+      const gpsPromise = acquireAccurateGps();
+
       // 4. Face Verification (mandatory when activating)
       if (!isOfficerActive) {
         try {
@@ -504,8 +535,8 @@ export default function MarkAttendanceScreen() {
         }
       }
 
-      // 5. GPS Location - High-accuracy satellite lock before punch submission
-      const gpsFix = await acquireAccurateGps();
+      // 5. Await GPS Location acquired concurrently above
+      const gpsFix = await gpsPromise;
       const lat = gpsFix.latitude;
       const long = gpsFix.longitude;
 
@@ -569,7 +600,6 @@ export default function MarkAttendanceScreen() {
             type: 'success',
           });
         }
-        await refreshStatus();
       } else {
         reloadLiveCamera();
         setAlertInfo({
@@ -655,6 +685,13 @@ export default function MarkAttendanceScreen() {
               {isOfficerActive ? t('officer_active_helper') : t('officer_inactive_helper')}
             </Text>
           </View>
+
+          <FlowHintBanner
+            title={t('flow_guide_title')}
+            message={isOfficerActive ? t('flow_attendance_stop') : t('flow_attendance_start')}
+            tone={isOfficerActive ? 'success' : 'info'}
+            style={{ marginBottom: 14 }}
+          />
 
           {/* Live Camera Viewfinder & One-Step Capture Box */}
           <View style={[styles.photoCard, { backgroundColor: colors.card, borderColor: colors.border }]}>

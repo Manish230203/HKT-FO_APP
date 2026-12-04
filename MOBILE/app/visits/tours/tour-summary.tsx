@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -12,10 +12,12 @@ import {
   Platform,
   Image,
   Modal,
+  BackHandler,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter, useLocalSearchParams } from 'expo-router';
+import { Stack, useRouter, useLocalSearchParams } from 'expo-router';
 import {
+  ArrowLeft,
   CheckCircle2,
   ShieldCheck,
   Building2,
@@ -82,6 +84,32 @@ export default function TourSummaryScreen() {
   const [loading, setLoading] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [officerNotes, setOfficerNotes] = useState<string>('');
+
+  const handleGoBackToCheckpoints = useCallback(() => {
+    router.replace({
+      pathname: '/visits/tours/tour-execute',
+      params: {
+        executionUuid: executionUuid,
+        tourOid: String(draft?.tour_oid || params.tourOid),
+        tourVisitOid: String(draft?.tour_visit_oid || paramVisitOid || ''),
+        siteId: siteId ? String(siteId) : '',
+        siteName: encodeURIComponent(siteName),
+        customVisitId: customVisitId ? String(customVisitId) : '',
+        clientName: encodeURIComponent(clientName),
+        sessionId: sessionId ? String(sessionId) : '',
+        plannedId: plannedId,
+      },
+    });
+  }, [executionUuid, draft, params, paramVisitOid, siteId, siteName, customVisitId, clientName, sessionId, plannedId, router]);
+
+  useEffect(() => {
+    const onBackPress = () => {
+      handleGoBackToCheckpoints();
+      return true;
+    };
+    const sub = BackHandler.addEventListener('hardwareBackPress', onBackPress);
+    return () => sub.remove();
+  }, [handleGoBackToCheckpoints]);
 
   // Collapsible Accordion State
   const [expandedCheckpoints, setExpandedCheckpoints] = useState<Record<number, boolean>>({});
@@ -263,9 +291,12 @@ export default function TourSummaryScreen() {
       // 2. Complete Tour Visit on backend
       let completedReportId = '';
       try {
-        const targetVisitOid = draft?.tour_visit_oid || draft?.tour_oid || 101;
+        const targetVisitOid = draft?.tour_visit_oid || 0;
         const compRes = await completeTourVisit(targetVisitOid, {
           execution_uuid: executionUuid,
+          tour_oid: draft?.tour_oid || (params.tourOid ? parseInt(params.tourOid, 10) : undefined),
+          site_oid: draft?.site_id || siteId,
+          custom_visit_oid: draft?.custom_visit_id || customVisitId,
           notes: officerNotes.trim(),
           end_latitude: lat,
           end_longitude: lng,
@@ -311,7 +342,10 @@ export default function TourSummaryScreen() {
           {
             text: t('completed_visits') || 'View Completed Report',
             onPress: () => {
-              router.replace('/visits?tab=completed');
+              if (router.canDismiss()) {
+                router.dismissAll();
+              }
+              router.push('/visits?tab=completed&fromSubmit=1');
             },
           },
         ]
@@ -341,8 +375,33 @@ export default function TourSummaryScreen() {
   }
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: darkNavyBg }]} edges={['top', 'left', 'right']}>
+    <SafeAreaView style={[styles.container, { backgroundColor: darkNavyBg }]} edges={['left', 'right', 'bottom']}>
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
+      <Stack.Screen
+        options={{
+          headerShown: true,
+          title: 'Tour Inspection Summary',
+          headerBackTitle: '',
+          headerLeft: () => (
+            <TouchableOpacity
+              onPress={handleGoBackToCheckpoints}
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 18,
+                backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#F1F5F9',
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginRight: 6,
+              }}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              activeOpacity={0.7}
+            >
+              <ArrowLeft color={textColor} size={20} />
+            </TouchableOpacity>
+          ),
+        }}
+      />
 
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         {/* Success Header Icon */}

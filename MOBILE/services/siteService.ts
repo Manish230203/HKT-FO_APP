@@ -1,6 +1,49 @@
 import api from './api';
 import gpsTracker from './gpsService';
-import { setStorageItem, getStorageItem, getUserSession } from './db';
+import { setStorageItem, getStorageItem, deleteStorageItem, getUserSession } from './db';
+
+export type SelectedVisitType = 'DAY_VISIT' | 'NIGHT_VISIT' | 'GENERAL_VISIT' | 'PATROL_TOUR';
+
+const getSelectedVisitTypeKey = (siteId?: number | string | null, customVisitId?: number | string | null) => {
+  if (customVisitId !== undefined && customVisitId !== null && String(customVisitId).trim() !== '' && String(customVisitId) !== '0') {
+    return `selected_visit_type_custom_${customVisitId}`;
+  }
+  if (siteId !== undefined && siteId !== null && String(siteId).trim() !== '' && String(siteId) !== '0') {
+    return `selected_visit_type_site_${siteId}`;
+  }
+  return 'selected_visit_type_latest';
+};
+
+export const saveSelectedVisitType = async (
+  visitType: SelectedVisitType,
+  siteId?: number | string | null,
+  customVisitId?: number | string | null
+) => {
+  const key = getSelectedVisitTypeKey(siteId, customVisitId);
+  await setStorageItem(key, visitType);
+  await setStorageItem('selected_visit_type_latest', visitType);
+};
+
+export const getSelectedVisitType = async (
+  siteId?: number | string | null,
+  customVisitId?: number | string | null
+): Promise<SelectedVisitType | null> => {
+  const specificKey = getSelectedVisitTypeKey(siteId, customVisitId);
+  const val = (await getStorageItem(specificKey)) || (await getStorageItem('selected_visit_type_latest'));
+  if (val === 'DAY_VISIT' || val === 'NIGHT_VISIT' || val === 'GENERAL_VISIT' || val === 'PATROL_TOUR') {
+    return val;
+  }
+  return null;
+};
+
+export const clearSelectedVisitType = async (
+  siteId?: number | string | null,
+  customVisitId?: number | string | null
+) => {
+  const specificKey = getSelectedVisitTypeKey(siteId, customVisitId);
+  await deleteStorageItem(specificKey);
+  await deleteStorageItem('selected_visit_type_latest');
+};
 
 export interface Client {
   id: number | string;
@@ -308,6 +351,7 @@ export const checkInSiteVisit = async (payload: {
 }) => {
   const response = await api.post('/site-visit/check-in', payload);
   if (response.data && response.data.success) {
+    await clearSelectedVisitType(payload.site_id, payload.custom_visit_id).catch(() => {});
     try {
       await gpsTracker.updateTrackingConfiguration(true);
     } catch (e) {
@@ -323,9 +367,23 @@ export const checkOutSiteVisit = async (payload: {
   custom_visit_id?: number | string | null;
   latitude?: number;
   longitude?: number;
+  visit_type?: SelectedVisitType | string | null;
 }) => {
-  const response = await api.post('/site-visit/check-out', payload);
+  let resolvedVisitType = payload.visit_type || null;
+  if (!resolvedVisitType) {
+    try {
+      resolvedVisitType = await getSelectedVisitType(payload.site_id, payload.custom_visit_id);
+    } catch {
+      resolvedVisitType = null;
+    }
+  }
+
+  const response = await api.post('/site-visit/check-out', {
+    ...payload,
+    visit_type: resolvedVisitType || undefined,
+  });
   if (response.data && response.data.success) {
+    await clearSelectedVisitType(payload.site_id, payload.custom_visit_id).catch(() => {});
     try {
       await gpsTracker.updateTrackingConfiguration(false);
     } catch (e) {

@@ -6,6 +6,8 @@ import { Sun, Moon, BookOpen, ChevronRight, ArrowLeft, Building2 } from 'lucide-
 import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { StatusBar } from 'react-native';
+import { FlowHintBanner } from '../../components/ui/FlowHintBanner';
+import { saveSelectedVisitType, SelectedVisitType } from '../../services/siteService';
 
 export default function SelectVisitTypeScreen() {
   const { colors, isDark } = useTheme();
@@ -31,6 +33,14 @@ export default function SelectVisitTypeScreen() {
 
   // If this is a custom visit, we display General Visit and Patrolling Tour options
   const handleSelect = (type: 'day' | 'night' | 'general' | 'tour') => {
+    const visitTypeMap: Record<'day' | 'night' | 'general' | 'tour', SelectedVisitType> = {
+      day: 'DAY_VISIT',
+      night: 'NIGHT_VISIT',
+      general: 'GENERAL_VISIT',
+      tour: 'PATROL_TOUR',
+    };
+    void saveSelectedVisitType(visitTypeMap[type], params.siteId, params.customVisitId);
+
     const qp = `clientId=${params.clientId || ''}&clientName=${encodeURIComponent(cName)}&siteId=${params.siteId || ''}&siteName=${encodeURIComponent(sName)}&plannedId=${params.plannedId || ''}&checkInTime=${params.checkInTime || ''}&checkOutTime=${params.checkOutTime || ''}&customVisitId=${params.customVisitId || ''}&isCustom=${params.isCustom || '0'}&customClientName=${encodeURIComponent(cName)}&customSiteName=${encodeURIComponent(sName)}`;
     if (type === 'day') {
       router.push(`/visits/day-visit/day-visit-create?${qp}`);
@@ -75,6 +85,12 @@ export default function SelectVisitTypeScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
+        <FlowHintBanner
+          title={t('flow_guide_title')}
+          message={t('flow_select_visit_type')}
+          style={{ marginBottom: 14 }}
+        />
+
         {/* Site info badge if available */}
         {(sName || cName) ? (
           <View style={[styles.siteInfoBanner, { backgroundColor: isDark ? '#1E293B' : '#EFF6FF', borderColor: isDark ? '#334155' : '#BFDBFE' }]}>

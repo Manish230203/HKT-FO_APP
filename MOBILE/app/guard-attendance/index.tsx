@@ -26,6 +26,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { FlowHintBanner } from '../../components/ui/FlowHintBanner';
 import {
   getAssignedSitesAttendance,
   AssignedSiteItem,
@@ -157,6 +158,12 @@ export default function AssignedSitesScreen() {
             </Text>
           </View>
         </View>
+
+        <FlowHintBanner
+          title={t('flow_guide_title')}
+          message={t('flow_guard_sites')}
+          style={{ marginBottom: 12 }}
+        />
 
         {/* SITES LIST */}
         {loading ? (

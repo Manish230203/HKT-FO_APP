@@ -8,7 +8,7 @@ import os
 import uuid
 import math
 
-from app.database import get_patrol_db as get_db, get_db_connection
+from app.database import get_db, get_db_connection
 from pydantic import BaseModel, Field
 
 router = APIRouter(prefix="/v1/tours", tags=["Dynamic Site Tours"])
@@ -83,10 +83,63 @@ class OfflineSyncPayload(BaseModel):
 
 class TourCompleteRequest(BaseModel):
     execution_uuid: Optional[str] = None
+    tour_oid: Optional[int] = None
+    site_oid: Optional[int] = None
+    custom_visit_oid: Optional[int] = None
     notes: Optional[str] = None
     end_latitude: Optional[float] = None
     end_longitude: Optional[float] = None
     checkpoints: Optional[Dict[str, Any]] = None
+
+
+def format_tour_completed_iso(val: Any) -> Optional[str]:
+    if not val:
+        return None
+    if isinstance(val, datetime):
+        return val.strftime("%Y-%m-%dT%H:%M:%S+05:30")
+    s = str(val).strip()
+    if not s:
+        return None
+    if " " in s and "T" not in s:
+        s = s.replace(" ", "T", 1)
+    if "+" not in s and not s.endswith("Z"):
+        s = f"{s}+05:30"
+    return s
+
+
+def get_today_last_completed_at(
+    db: Session,
+    tour_oid: int,
+    site_id: Optional[int] = None,
+    custom_visit_id: Optional[int] = None,
+) -> Optional[str]:
+    """
+    Returns today's most recent COMPLETED timestamp for a tour (ISO-8601 +05:30),
+    or None if the tour has not been completed today.
+    """
+    filters = [
+        "tour_oid = :toid",
+        "status = 'COMPLETED'",
+        "completed_at IS NOT NULL",
+        "DATE(completed_at) = CURDATE()",
+    ]
+    params: Dict[str, Any] = {"toid": tour_oid}
+    if site_id is not None:
+        filters.append("(site_oid = :soid OR site_oid IS NULL)")
+        params["soid"] = site_id
+    if custom_visit_id is not None:
+        filters.append("custom_visit_oid = :coid")
+        params["coid"] = custom_visit_id
+
+    sql = f"""
+        SELECT completed_at
+        FROM FIELD_OFFICER_TOUR_VISITS
+        WHERE {" AND ".join(filters)}
+        ORDER BY completed_at DESC, oid DESC
+        LIMIT 1
+    """
+    last_comp = db.execute(text(sql), params).scalar()
+    return format_tour_completed_iso(last_comp)
 
 
 @router.get("/all")
@@ -99,16 +152,29 @@ def get_all_database_tours(
     Filtered strictly according to the officer's branch (e.g. Pune branch).
     """
     try:
-        emp_branch = db.execute(
-            text("SELECT BRANCH FROM EMPLOYEE WHERE oid = :oid"),
+        emp_info = db.execute(
+            text("SELECT site, BRANCH FROM EMPLOYEE WHERE oid = :oid"),
             {"oid": emp_oid}
-        ).scalar()
+        ).fetchone()
+
+        emp_site = emp_info[0] if emp_info else None
+        emp_branch = emp_info[1] if emp_info else None
 
         where_clauses = ["(t.is_active = 1 OR t.is_active IS NULL)", "t.deleted_at IS NULL"]
         params = {}
+
+        # Filter strictly by the field officer's branch (e.g. Pune branch covers IDs [3, 6, 18])
         if emp_branch:
-            where_clauses.append("(t.branch_oid = :boid OR s.BRANCH = :boid OR (t.branch_oid IS NULL AND s.BRANCH IS NULL))")
-            params["boid"] = emp_branch
+            b_name = db.execute(text("SELECT name FROM BRANCH WHERE oid = :boid"), {"boid": emp_branch}).scalar()
+            branch_oids = []
+            if b_name:
+                b_rows = db.execute(text("SELECT oid FROM BRANCH WHERE LOWER(name) = LOWER(:bname)"), {"bname": b_name.strip()}).fetchall()
+                branch_oids = [r[0] for r in b_rows]
+            if not branch_oids:
+                branch_oids = [emp_branch]
+
+            boids_str = ",".join(map(str, branch_oids))
+            where_clauses.append(f"(t.branch_oid IN ({boids_str}) OR s.BRANCH IN ({boids_str}) OR t.branch_oid IS NULL)")
 
         sql_str = f"""
             SELECT t.oid as tour_oid, t.tour_name, t.tour_code, t.description,
@@ -139,14 +205,7 @@ def get_all_database_tours(
                 {"toid": t_oid}
             ).scalar() or 0
 
-            last_comp = db.execute(
-                text("""
-                    SELECT completed_at FROM FIELD_OFFICER_TOUR_VISITS 
-                    WHERE tour_oid = :toid AND status = 'COMPLETED'
-                    ORDER BY oid DESC LIMIT 1
-                """),
-                {"toid": t_oid}
-            ).scalar()
+            last_completed_iso = get_today_last_completed_at(db, t_oid, site_id=site_id)
 
             tours_list.append({
                 "tour_oid": t_oid,
@@ -160,27 +219,8 @@ def get_all_database_tours(
                 "total_checkpoints": max(1, cp_count),
                 "is_mandatory": bool(row[5]),
                 "estimated_duration_minutes": row[4] or 30,
-                "last_completed_at": str(last_comp) if last_comp else None
+                "last_completed_at": last_completed_iso
             })
-
-        if not tours_list:
-            try:
-                cls = db.execute(text("SELECT oid, title, description, site_ids FROM PATROL_CHECKLISTS WHERE is_active = 1")).fetchall()
-                for c in cls:
-                    tours_list.append({
-                        "tour_oid": c[0],
-                        "title": c[1] or f"Tour #{c[0]}",
-                        "tour_code": f"TOUR-{c[0]}",
-                        "description": c[2] or "Checkpoint Patrolling Tour",
-                        "site_id": None,
-                        "site_name": "Assigned Site",
-                        "client_name": "",
-                        "total_checkpoints": 3,
-                        "is_mandatory": False,
-                        "estimated_duration_minutes": 30
-                    })
-            except Exception:
-                pass
 
         return {
             "success": True,
@@ -211,14 +251,20 @@ def get_tours_assigned_to_site(
         {"oid": emp_oid}
     ).scalar()
 
-    # 1. Fetch site details
+    # 1. Fetch site and client details
     site_row = db.execute(
-        text("SELECT oid, name, BRANCH FROM SITE WHERE oid = :sid"),
+        text("""
+            SELECT s.oid, s.name, s.BRANCH, c.name as client_name
+            FROM SITE s
+            LEFT JOIN CLIENTT c ON s.CLIENTT = c.oid
+            WHERE s.oid = :sid
+        """),
         {"sid": site_id}
     ).fetchone()
 
     site_name = site_row[1] if site_row else f"Site #{site_id}"
     site_branch = site_row[2] if site_row else None
+    client_name = site_row[3] if site_row and site_row[3] else ""
 
     # 2. Query FIELD_OFFICER_TOUR_ASSIGNMENTS joined with FIELD_OFFICER_TOURS
     assign_sql = """
@@ -226,15 +272,10 @@ def get_tours_assigned_to_site(
                t.estimated_duration_minutes, t.is_mandatory, ta.assignment_frequency
         FROM FIELD_OFFICER_TOURS t
         JOIN FIELD_OFFICER_TOUR_ASSIGNMENTS ta ON t.oid = ta.tour_oid
-        WHERE ta.site_oid = :sid AND ta.status = 'ACTIVE' AND t.is_active = 1
+        WHERE ta.site_oid = :sid AND ta.status = 'ACTIVE' AND (t.is_active = 1 OR t.is_active IS NULL) AND t.deleted_at IS NULL
+        ORDER BY ta.tour_sequence, t.oid
     """
     assign_params = {"sid": site_id}
-    if emp_branch:
-        assign_sql += " AND (t.branch_oid = :boid OR t.branch_oid IS NULL OR :sbranch = :boid)"
-        assign_params["boid"] = emp_branch
-        assign_params["sbranch"] = site_branch
-
-    assign_sql += " ORDER BY ta.tour_sequence, t.oid"
     assigned_tours = db.execute(text(assign_sql), assign_params).fetchall()
 
     tours_list = []
@@ -248,25 +289,20 @@ def get_tours_assigned_to_site(
                 text("SELECT COUNT(*) FROM FIELD_OFFICER_TOUR_CHECKPOINTS WHERE tour_oid = :toid AND is_active = 1"),
                 {"toid": t_oid}
             ).scalar()
-            last_comp = db.execute(
-                text("""
-                    SELECT completed_at FROM FIELD_OFFICER_TOUR_VISITS 
-                    WHERE tour_oid = :toid AND site_oid = :soid AND status = 'COMPLETED'
-                    ORDER BY oid DESC LIMIT 1
-                """),
-                {"toid": t_oid, "soid": site_id}
-            ).scalar()
+            last_completed_iso = get_today_last_completed_at(db, t_oid, site_id=site_id)
             tours_list.append({
                 "tour_oid": t_oid,
                 "title": row[1] or f"Tour #{t_oid} - {site_name}",
                 "tour_code": row[2] or f"TOUR-{t_oid}",
                 "description": row[3] or f"Site Patrolling Tour ({row[6]})",
+                "category": "Security",
                 "site_id": site_id,
                 "site_name": site_name,
+                "client_name": client_name,
                 "total_checkpoints": max(1, cp_count_row or 0),
                 "is_mandatory": bool(row[5]),
                 "estimated_duration_minutes": row[4] or 30,
-                "last_completed_at": str(last_comp) if last_comp else None
+                "last_completed_at": last_completed_iso
             })
 
     # 3. Fallback: If no direct assignment, query active tours allowing ad-hoc or matching site/branch
@@ -277,10 +313,8 @@ def get_tours_assigned_to_site(
                    t.estimated_duration_minutes, t.is_mandatory
             FROM FIELD_OFFICER_TOURS t
             WHERE t.is_active = 1 AND (
-                (:b_oid IS NOT NULL AND t.branch_oid = :b_oid)
-                OR (:b_oid IS NULL AND (t.allow_ad_hoc_execution = 1 OR t.tour_name LIKE :s_name))
+                t.tour_name LIKE :s_name
                 OR (t.allow_ad_hoc_execution = 1 AND (t.branch_oid = :b_oid OR t.branch_oid IS NULL))
-                OR (t.tour_name LIKE :s_name AND (t.branch_oid = :b_oid OR t.branch_oid IS NULL))
             )
             ORDER BY t.oid
         """
@@ -298,14 +332,7 @@ def get_tours_assigned_to_site(
                 text("SELECT COUNT(*) FROM FIELD_OFFICER_TOUR_CHECKPOINTS WHERE tour_oid = :toid AND is_active = 1"),
                 {"toid": t_oid}
             ).scalar()
-            last_comp = db.execute(
-                text("""
-                    SELECT completed_at FROM FIELD_OFFICER_TOUR_VISITS 
-                    WHERE tour_oid = :toid AND status = 'COMPLETED'
-                    ORDER BY oid DESC LIMIT 1
-                """),
-                {"toid": t_oid}
-            ).scalar()
+            last_completed_iso = get_today_last_completed_at(db, t_oid, site_id=site_id)
             tours_list.append({
                 "tour_oid": t_oid,
                 "title": row[1] or f"Tour #{t_oid} - {site_name}",
@@ -316,7 +343,7 @@ def get_tours_assigned_to_site(
                 "total_checkpoints": max(1, cp_count_row or 0),
                 "is_mandatory": bool(row[5]),
                 "estimated_duration_minutes": row[4] or 30,
-                "last_completed_at": str(last_comp) if last_comp else None
+                "last_completed_at": last_completed_iso
             })
 
     return {
@@ -369,6 +396,7 @@ def get_tours_assigned_to_custom_visit(
             text("SELECT COUNT(*) FROM FIELD_OFFICER_TOUR_CHECKPOINTS WHERE tour_oid = :toid AND is_active = 1"),
             {"toid": r[0]}
         ).scalar() or 1
+        last_completed_iso = get_today_last_completed_at(db, r[0], custom_visit_id=custom_visit_id)
         tours.append({
             "tour_oid": r[0],
             "title": r[1] or f"Custom Visit Inspection - {site_name}",
@@ -379,7 +407,8 @@ def get_tours_assigned_to_custom_visit(
             "client_name": client_name,
             "total_checkpoints": cp_count,
             "is_mandatory": bool(r[5]),
-            "estimated_duration_minutes": r[4] or 20
+            "estimated_duration_minutes": r[4] or 20,
+            "last_completed_at": last_completed_iso
         })
 
     if not tours:
@@ -553,8 +582,13 @@ def get_tour_blueprint(
             "questions": questions_data
         })
 
-    tour_name = tour_row[1] if tour_row else f"Site Patrolling Tour #{tour_oid}"
-    tour_desc = tour_row[2] if tour_row else "Sequential checkpoint tour with dynamic multi-question inspection"
+    tour_name = tour_row[1] if tour_row else None
+    tour_desc = tour_row[2] if tour_row else None
+
+    if not tour_name:
+        tour_name = f"Site Patrolling Tour #{tour_oid}"
+    if not tour_desc:
+        tour_desc = "Sequential checkpoint tour with dynamic multi-question inspection"
 
     return {
         "success": True,
@@ -640,7 +674,40 @@ def start_tour_visit(
             "message": "Resumed existing tour visit execution"
         }
 
-    # 2. Restrict starting a new tour if another tour visit is currently IN_PROGRESS
+    # 2. Auto-reconcile any stale IN_PROGRESS tour visits (already completed in reports or from previous days)
+    try:
+        stale_rows = db.execute(
+            text("""
+                SELECT tv.oid,
+                       EXISTS(
+                           SELECT 1 FROM FIELD_OFFICER_PATROL_TOUR_REPORTS p
+                           WHERE p.tour_visit_oid = tv.oid AND p.status = 'Completed'
+                       ) AS has_completed_report,
+                       DATE(tv.started_at) < CURDATE() AS is_prev_day
+                FROM FIELD_OFFICER_TOUR_VISITS tv
+                WHERE tv.officer_oid = :ooid AND tv.status = 'IN_PROGRESS' AND tv.visit_uid != :vuid
+            """),
+            {"ooid": emp_oid, "vuid": data.execution_uuid}
+        ).fetchall()
+        for s_row in stale_rows:
+            if s_row[1] or s_row[2]:
+                new_status = "COMPLETED" if s_row[1] else "ABANDONED"
+                db.execute(
+                    text("""
+                        UPDATE FIELD_OFFICER_TOUR_VISITS
+                        SET status = :st,
+                            completed_at = CASE WHEN :st = 'COMPLETED' THEN COALESCE(completed_at, started_at, NOW()) ELSE completed_at END
+                        WHERE oid = :oid
+                    """),
+                    {"st": new_status, "oid": s_row[0]}
+                )
+        if stale_rows:
+            db.commit()
+    except Exception as reconcile_err:
+        db.rollback()
+        print("Stale tour reconcile warning:", reconcile_err)
+
+    # Restrict starting a new tour if another tour visit is genuinely IN_PROGRESS today
     active_other_tv = db.execute(
         text("""
             SELECT oid, tour_oid, visit_uid FROM FIELD_OFFICER_TOUR_VISITS 
@@ -826,6 +893,132 @@ def start_tour_visit(
     }
 
 
+def upsert_checkpoint_visit_log(
+    db: Session,
+    tour_visit_oid: int,
+    checkpoint_oid: int,
+    cp_name: str,
+    seq_order: int,
+    verif_mode: str,
+    verif_status: str,
+    latitude: Optional[float],
+    longitude: Optional[float],
+    accuracy_val: float,
+    distance_meters: float,
+    qr_scanned: str,
+    failure_reason: Optional[str] = None,
+) -> int:
+    """
+    Inserts or updates FIELD_OFFICER_TOUR_CHECKPOINT_VISITS while maintaining
+    chk_fotcv_attempt_count (attempt_count == json_length(attempts_history_json))
+    and uq_fotcv_visit_checkpoint.
+    """
+    existing = db.execute(
+        text("""
+            SELECT oid, attempts_history_json
+            FROM FIELD_OFFICER_TOUR_CHECKPOINT_VISITS
+            WHERE tour_visit_oid = :tvoid AND checkpoint_oid = :cpoid
+            LIMIT 1
+        """),
+        {"tvoid": tour_visit_oid, "cpoid": checkpoint_oid},
+    ).fetchone()
+
+    history: List[Dict[str, Any]] = []
+    if existing and existing[1]:
+        try:
+            parsed = json.loads(existing[1]) if isinstance(existing[1], str) else existing[1]
+            if isinstance(parsed, list):
+                history = parsed
+        except Exception:
+            history = []
+
+    history.append({
+        "attempt": len(history) + 1,
+        "status": verif_status,
+        "qr": qr_scanned,
+        "distance_meters": round(distance_meters, 1),
+        "timestamp": datetime.now().isoformat(),
+        "failure_reason": failure_reason,
+    })
+    att_count = len(history)
+    hist_json = json.dumps(history)
+    is_verified = verif_status == "VERIFIED"
+
+    if existing:
+        db.execute(
+            text("""
+                UPDATE FIELD_OFFICER_TOUR_CHECKPOINT_VISITS
+                SET checkpoint_name_snapshot = :cpname,
+                    sequence_order_snapshot = :seq,
+                    verification_mode_snapshot = :vmode,
+                    verification_status = :vstatus,
+                    attempt_count = :att,
+                    submitted_latitude = :lat,
+                    submitted_longitude = :lng,
+                    gps_accuracy_meters = :acc,
+                    calculated_distance_meters = :dist,
+                    qr_code_scanned = :qr,
+                    failure_reason = :reason,
+                    attempts_history_json = :hist,
+                    server_verified_at = CASE WHEN :is_ver = 1 THEN NOW() ELSE server_verified_at END
+                WHERE oid = :eoid
+            """),
+            {
+                "cpname": cp_name,
+                "seq": seq_order or 1,
+                "vmode": verif_mode,
+                "vstatus": verif_status,
+                "att": att_count,
+                "lat": latitude,
+                "lng": longitude,
+                "acc": accuracy_val,
+                "dist": distance_meters,
+                "qr": qr_scanned,
+                "reason": failure_reason,
+                "hist": hist_json,
+                "is_ver": 1 if is_verified else 0,
+                "eoid": existing[0],
+            },
+        )
+        return existing[0]
+
+    ins_res = db.execute(
+        text("""
+            INSERT INTO FIELD_OFFICER_TOUR_CHECKPOINT_VISITS (
+                tour_visit_oid, checkpoint_oid, checkpoint_name_snapshot, sequence_order_snapshot,
+                verification_mode_snapshot, verification_status, attempt_count,
+                submitted_latitude, submitted_longitude, gps_accuracy_meters,
+                calculated_distance_meters, qr_code_scanned, failure_reason,
+                attempts_history_json, server_verified_at, created_at
+            ) VALUES (
+                :tvoid, :cpoid, :cpname, :seq,
+                :vmode, :vstatus, :att,
+                :lat, :lng, :acc,
+                :dist, :qr, :reason,
+                :hist, CASE WHEN :is_ver = 1 THEN NOW() ELSE NULL END, NOW()
+            )
+        """),
+        {
+            "tvoid": tour_visit_oid,
+            "cpoid": checkpoint_oid,
+            "cpname": cp_name,
+            "seq": seq_order or 1,
+            "vmode": verif_mode,
+            "vstatus": verif_status,
+            "att": att_count,
+            "lat": latitude,
+            "lng": longitude,
+            "acc": accuracy_val,
+            "dist": distance_meters,
+            "qr": qr_scanned,
+            "reason": failure_reason,
+            "hist": hist_json,
+            "is_ver": 1 if is_verified else 0,
+        },
+    )
+    return ins_res.lastrowid or 0
+
+
 @router.post("/visits/{tour_visit_oid}/checkpoints/verify")
 @router.post("/executions/{tour_visit_oid}/checkpoints/verify")
 def verify_tour_checkpoint(
@@ -841,7 +1034,7 @@ def verify_tour_checkpoint(
     cp_row = db.execute(
         text("""
             SELECT oid, checkpoint_name, verification_mode, target_latitude, target_longitude,
-                   geofence_radius_meters, qr_code_value
+                   geofence_radius_meters, qr_code_value, tour_oid, sequence_order
             FROM FIELD_OFFICER_TOUR_CHECKPOINTS
             WHERE oid = :oid AND is_active = 1
             LIMIT 1
@@ -850,7 +1043,7 @@ def verify_tour_checkpoint(
     ).fetchone()
 
     if not cp_row:
-        raise HTTPException(status_code=404, detail=f"Checkpoint #{data.checkpoint_oid} not found or inactive.")
+        raise HTTPException(status_code=404, detail=f"Checkpoint #{data.checkpoint_oid} was not found or is inactive.")
 
     cp_name = cp_row[1]
     verif_mode = cp_row[2] or "GPS_AND_QR"
@@ -858,16 +1051,11 @@ def verify_tour_checkpoint(
     cp_lng = float(cp_row[4]) if cp_row[4] is not None else None
     cp_rad = float(cp_row[5] or 30)
     cp_qr = (cp_row[6] or "").strip()
+    cp_tour_oid = cp_row[7]
+    cp_seq = cp_row[8] or 1
 
     qr_scanned = (data.qr_code_scanned or data.qr_code or "").strip()
     accuracy_val = data.accuracy_meters or data.accuracy or 10.0
-
-    # Calculate attempt count
-    prev_attempts = db.execute(text("""
-        SELECT COUNT(*) FROM FIELD_OFFICER_TOUR_CHECKPOINT_VISITS
-        WHERE tour_visit_oid = :tvoid AND checkpoint_oid = :cpoid
-    """), {"tvoid": tour_visit_oid, "cpoid": data.checkpoint_oid}).scalar() or 0
-    attempt_count = prev_attempts + 1
 
     distance_meters = 0.0
     within_geofence = True
@@ -877,45 +1065,47 @@ def verify_tour_checkpoint(
         if not qr_scanned:
             raise HTTPException(
                 status_code=400,
-                detail=f"QR Code is required to verify checkpoint '{cp_name}'."
+                detail=f"No QR code detected. Please scan the QR code at '{cp_name}' or enter the code manually."
             )
         expected = cp_qr.upper()
         scanned = qr_scanned.upper()
         if scanned != expected and scanned != str(cp_row[0]) and f"CP-{cp_row[0]}" not in scanned:
-            # Log failed QR attempt
+            # Check if officer scanned another checkpoint's QR from the same tour
+            other_cp_name = db.execute(
+                text("""
+                    SELECT checkpoint_name FROM FIELD_OFFICER_TOUR_CHECKPOINTS
+                    WHERE tour_oid = :toid AND is_active = 1 AND oid != :cpoid
+                      AND (UPPER(TRIM(qr_code_value)) = :sc OR CAST(oid AS CHAR) = :sc)
+                    LIMIT 1
+                """),
+                {"toid": cp_tour_oid, "cpoid": data.checkpoint_oid, "sc": scanned}
+            ).scalar()
+
+            if other_cp_name:
+                friendly_qr_msg = (
+                    f"Wrong QR Code Scanned!\n\n"
+                    f"You scanned the QR code for '{other_cp_name}', but you selected '{cp_name}'.\n\n"
+                    f"Please scan the QR code placed at '{cp_name}'."
+                )
+            else:
+                friendly_qr_msg = (
+                    f"Wrong QR Code Scanned!\n\n"
+                    f"This QR code does not belong to checkpoint '{cp_name}'.\n\n"
+                    f"Please scan the correct QR code placed at '{cp_name}'."
+                )
+
             try:
-                db.execute(text("""
-                    INSERT INTO FIELD_OFFICER_TOUR_CHECKPOINT_VISITS (
-                        tour_visit_oid, checkpoint_oid, checkpoint_name_snapshot, sequence_order_snapshot,
-                        verification_mode_snapshot, verification_status, attempt_count,
-                        submitted_latitude, submitted_longitude, gps_accuracy_meters,
-                        qr_code_scanned, failure_reason, created_at
-                    ) VALUES (
-                        :tvoid, :cpoid, :cpname, 1,
-                        :vmode, 'FAILED_INVALID_QR', :att,
-                        :lat, :lng, :acc,
-                        :qr, :reason, NOW()
-                    )
-                """), {
-                    "tvoid": tour_visit_oid,
-                    "cpoid": data.checkpoint_oid,
-                    "cpname": cp_name,
-                    "vmode": verif_mode,
-                    "att": attempt_count,
-                    "lat": data.latitude,
-                    "lng": data.longitude,
-                    "acc": accuracy_val,
-                    "qr": qr_scanned,
-                    "reason": f"Invalid QR code. Expected '{cp_qr}'"
-                })
+                upsert_checkpoint_visit_log(
+                    db, tour_visit_oid, data.checkpoint_oid, cp_name, cp_seq,
+                    verif_mode, "FAILED_INVALID_QR", data.latitude, data.longitude,
+                    accuracy_val, distance_meters, qr_scanned,
+                    f"Invalid QR scanned for {cp_name}",
+                )
                 db.commit()
             except Exception:
                 db.rollback()
 
-            raise HTTPException(
-                status_code=400,
-                detail=f"Verification Failed: Invalid QR code. Expected QR '{cp_qr}' for checkpoint '{cp_name}'."
-            )
+            raise HTTPException(status_code=400, detail=friendly_qr_msg)
 
     # 2. GPS Geofence Validation
     if verif_mode in ("GPS_ONLY", "GPS_AND_QR") or (cp_lat is not None and cp_lng is not None):
@@ -924,76 +1114,48 @@ def verify_tour_checkpoint(
                 distance_meters = haversine_distance_meters(data.latitude, data.longitude, cp_lat, cp_lng)
                 allowed_range = max(cp_rad, 30.0)
                 if distance_meters > allowed_range:
-                    # Log failed GPS out of bounds attempt
-                    fail_msg = f"GPS out of range ({round(distance_meters, 1)}m > {int(allowed_range)}m)"
+                    fail_msg = (
+                        f"Too Far From Checkpoint!\n\n"
+                        f"You are {int(distance_meters)} meters away from '{cp_name}'.\n\n"
+                        f"Please move within {int(allowed_range)} meters of the checkpoint and try scanning again."
+                    )
                     try:
-                        db.execute(text("""
-                            INSERT INTO FIELD_OFFICER_TOUR_CHECKPOINT_VISITS (
-                                tour_visit_oid, checkpoint_oid, checkpoint_name_snapshot, sequence_order_snapshot,
-                                verification_mode_snapshot, verification_status, attempt_count,
-                                submitted_latitude, submitted_longitude, gps_accuracy_meters,
-                                calculated_distance_meters, qr_code_scanned, failure_reason, created_at
-                            ) VALUES (
-                                :tvoid, :cpoid, :cpname, 1,
-                                :vmode, 'FAILED_OUT_OF_BOUNDS', :att,
-                                :lat, :lng, :acc,
-                                :dist, :qr, :reason, NOW()
-                            )
-                        """), {
-                            "tvoid": tour_visit_oid,
-                            "cpoid": data.checkpoint_oid,
-                            "cpname": cp_name,
-                            "vmode": verif_mode,
-                            "att": attempt_count,
-                            "lat": data.latitude,
-                            "lng": data.longitude,
-                            "acc": accuracy_val,
-                            "dist": distance_meters,
-                            "qr": qr_scanned,
-                            "reason": fail_msg
-                        })
+                        upsert_checkpoint_visit_log(
+                            db, tour_visit_oid, data.checkpoint_oid, cp_name, cp_seq,
+                            verif_mode, "FAILED_OUT_OF_BOUNDS", data.latitude, data.longitude,
+                            accuracy_val, distance_meters, qr_scanned,
+                            f"GPS out of range ({round(distance_meters, 1)}m > {int(allowed_range)}m)",
+                        )
                         db.commit()
                     except Exception:
                         db.rollback()
 
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Verification Failed: GPS out of range. You are {int(distance_meters)}m away from this checkpoint (maximum allowed is {int(allowed_range)}m)."
-                    )
+                    raise HTTPException(status_code=400, detail=fail_msg)
 
     # 3. Successful Verification Log
     log_oid = 0
+    attempt_count = 1
     try:
-        ins_res = db.execute(text("""
-            INSERT INTO FIELD_OFFICER_TOUR_CHECKPOINT_VISITS (
-                tour_visit_oid, checkpoint_oid, checkpoint_name_snapshot, sequence_order_snapshot,
-                verification_mode_snapshot, verification_status, attempt_count,
-                submitted_latitude, submitted_longitude, gps_accuracy_meters,
-                calculated_distance_meters, qr_code_scanned, failure_reason, server_verified_at, created_at
-            ) VALUES (
-                :tvoid, :cpoid, :cpname, 1,
-                :vmode, 'VERIFIED', :att,
-                :lat, :lng, :acc,
-                :dist, :qr, NULL, NOW(), NOW()
-            )
-        """), {
-            "tvoid": tour_visit_oid,
-            "cpoid": data.checkpoint_oid,
-            "cpname": cp_name,
-            "vmode": verif_mode,
-            "att": attempt_count,
-            "lat": data.latitude,
-            "lng": data.longitude,
-            "acc": accuracy_val,
-            "dist": distance_meters,
-            "qr": qr_scanned
-        })
-        log_oid = ins_res.lastrowid or 0
-        db.execute(text("""
-            UPDATE FIELD_OFFICER_TOUR_VISITS 
-            SET verified_checkpoints_count = verified_checkpoints_count + 1 
-            WHERE oid = :tvoid
-        """), {"tvoid": tour_visit_oid})
+        log_oid = upsert_checkpoint_visit_log(
+            db, tour_visit_oid, data.checkpoint_oid, cp_name, cp_seq,
+            verif_mode, "VERIFIED", data.latitude, data.longitude,
+            accuracy_val, distance_meters, qr_scanned, None,
+        )
+        attempt_count = db.execute(
+            text("SELECT attempt_count FROM FIELD_OFFICER_TOUR_CHECKPOINT_VISITS WHERE oid = :oid"),
+            {"oid": log_oid},
+        ).scalar() or 1
+        db.execute(
+            text("""
+                UPDATE FIELD_OFFICER_TOUR_VISITS
+                SET verified_checkpoints_count = (
+                    SELECT COUNT(*) FROM FIELD_OFFICER_TOUR_CHECKPOINT_VISITS
+                    WHERE tour_visit_oid = :tvoid AND verification_status = 'VERIFIED'
+                )
+                WHERE oid = :tvoid
+            """),
+            {"tvoid": tour_visit_oid},
+        )
         db.commit()
     except Exception as v_err:
         db.rollback()
@@ -1054,6 +1216,13 @@ def submit_tour_checkpoint_responses(
                     :qtype, :qmand, :qcrit,
                     :rtext, :rval, :isfail, :pjson, :notes, NOW()
                 )
+                ON DUPLICATE KEY UPDATE
+                    response_text = VALUES(response_text),
+                    rating_value = VALUES(rating_value),
+                    is_failed = VALUES(is_failed),
+                    photos_json = VALUES(photos_json),
+                    notes = VALUES(notes),
+                    submitted_at = NOW()
             """), {
                 "tvoid": tour_visit_oid,
                 "cpoid": data.checkpoint_oid,
@@ -1136,12 +1305,25 @@ def sync_offline_tour(
         }
 
     try:
+        verified_cp_cnt = sum(
+            1
+            for cp_v in (payload.checkpoints or {}).values()
+            if isinstance(cp_v, dict)
+            and (cp_v.get("status") == "completed" or cp_v.get("verification_status") == "server_verified")
+        )
         if existing_tv:
             db.execute(text("""
                 UPDATE FIELD_OFFICER_TOUR_VISITS 
-                SET status = 'COMPLETED', completed_at = NOW() 
+                SET status = 'COMPLETED',
+                    completed_at = NOW(),
+                    tour_snapshot_json = :snap,
+                    verified_checkpoints_count = GREATEST(verified_checkpoints_count, :vcount)
                 WHERE oid = :oid
-            """), {"oid": existing_tv[0]})
+            """), {
+                "oid": existing_tv[0],
+                "snap": json.dumps(payload.checkpoints),
+                "vcount": verified_cp_cnt,
+            })
         else:
             boid_row = db.execute(
                 text("SELECT branch_oid FROM FIELD_OFFICER_TOURS WHERE oid = :toid"),
@@ -1157,7 +1339,7 @@ def sync_offline_tour(
                 ) VALUES (
                     :vuid, :toid, :boid, :ooid, 0,
                     :soid, :coid, 'COMPLETED', NOW(), NOW(),
-                    :snap, :tcount, :tcount
+                    :snap, :tcount, :vcount
                 )
             """), {
                 "vuid": payload.execution_uuid,
@@ -1167,7 +1349,8 @@ def sync_offline_tour(
                 "soid": payload.site_oid,
                 "coid": payload.custom_visit_oid,
                 "snap": json.dumps(payload.checkpoints),
-                "tcount": len(payload.checkpoints)
+                "tcount": len(payload.checkpoints),
+                "vcount": verified_cp_cnt,
             })
         db.commit()
     except Exception as sync_err:
@@ -1192,30 +1375,104 @@ def complete_tour_visit(
     emp_oid: int = Depends(get_current_employee_oid)
 ):
     """
-    Marks the tour visit as completed in FIELD_OFFICER_TOUR_VISITS and updates SITE_VISIT_SESSIONS.
+    Marks the tour visit as completed (or abandoned in FIELD_OFFICER_TOUR_VISITS if 0 checkpoints scanned)
+    and always generates/updates the completion report in FIELD_OFFICER_PATROL_TOUR_REPORTS and
+    FIELD_OFFICER_DAY_VISIT_REPORTS.
     """
-    # 1. Update FIELD_OFFICER_TOUR_VISITS
+    initial_notes = (data.notes or "").strip()
+    is_empty_checkout = (
+        initial_notes == "Officer checked out without scanning any checkpoints"
+        and not data.checkpoints
+    )
+    target_status = "ABANDONED" if is_empty_checkout else "COMPLETED"
+    officer_name = db.execute(
+        text("SELECT name FROM EMPLOYEE WHERE oid = :oid LIMIT 1"),
+        {"oid": emp_oid}
+    ).scalar() or "Field Officer"
+
+    vuid = (data.execution_uuid or "").strip()
+    effective_tv_oid = tour_visit_oid
+
+    # 1. Resolve and update/create FIELD_OFFICER_TOUR_VISITS
     try:
-        db.execute(
-            text("""
-                UPDATE FIELD_OFFICER_TOUR_VISITS 
-                SET status = 'COMPLETED', completed_at = NOW(),
-                    completion_latitude = :clat, completion_longitude = :clng,
-                    summary_notes = :notes
-                WHERE oid = :oid OR visit_uid = :vuid
-            """),
-            {
-                "oid": tour_visit_oid,
-                "vuid": data.execution_uuid or "",
-                "clat": data.end_latitude,
-                "clng": data.end_longitude,
-                "notes": final_tour_remarks
-            }
-        )
-        db.commit()
+        existing_tv = None
+        if vuid:
+            existing_tv = db.execute(
+                text("SELECT oid FROM FIELD_OFFICER_TOUR_VISITS WHERE visit_uid = :vuid LIMIT 1"),
+                {"vuid": vuid}
+            ).fetchone()
+        if not existing_tv and tour_visit_oid > 0:
+            existing_tv = db.execute(
+                text("SELECT oid FROM FIELD_OFFICER_TOUR_VISITS WHERE oid = :oid LIMIT 1"),
+                {"oid": tour_visit_oid}
+            ).fetchone()
+
+        if existing_tv:
+            effective_tv_oid = existing_tv[0]
+            db.execute(
+                text("""
+                    UPDATE FIELD_OFFICER_TOUR_VISITS 
+                    SET status = :status,
+                        completed_at = CASE WHEN :status = 'COMPLETED' THEN NOW() ELSE completed_at END,
+                        completion_latitude = :clat, completion_longitude = :clng,
+                        summary_notes = :notes
+                    WHERE oid = :oid
+                """),
+                {
+                    "status": target_status,
+                    "oid": effective_tv_oid,
+                    "clat": data.end_latitude,
+                    "clng": data.end_longitude,
+                    "notes": initial_notes
+                }
+            )
+            db.commit()
+        elif vuid and data.tour_oid and (data.site_oid or data.custom_visit_oid):
+            boid_row = db.execute(
+                text("SELECT branch_oid FROM FIELD_OFFICER_TOURS WHERE oid = :toid"),
+                {"toid": data.tour_oid}
+            ).fetchone()
+            branch_oid = boid_row[0] if boid_row else 1
+            cp_cnt = db.execute(
+                text("SELECT COUNT(*) FROM FIELD_OFFICER_TOUR_CHECKPOINTS WHERE tour_oid = :toid AND is_active = 1"),
+                {"toid": data.tour_oid}
+            ).scalar() or 1
+            ins_tv_res = db.execute(
+                text("""
+                    INSERT INTO FIELD_OFFICER_TOUR_VISITS (
+                        visit_uid, tour_oid, branch_oid, officer_oid, is_planned_visit,
+                        site_oid, custom_visit_oid, status, started_at, completed_at,
+                        completion_latitude, completion_longitude, summary_notes,
+                        tour_snapshot_json, total_checkpoints_count, verified_checkpoints_count
+                    ) VALUES (
+                        :vuid, :toid, :boid, :ooid, 0,
+                        :soid, :coid, :status, NOW(), CASE WHEN :status = 'COMPLETED' THEN NOW() ELSE NULL END,
+                        :clat, :clng, :notes,
+                        '{}', :tcount, :vcount
+                    )
+                """),
+                {
+                    "vuid": vuid,
+                    "toid": data.tour_oid,
+                    "boid": branch_oid,
+                    "ooid": emp_oid,
+                    "soid": data.site_oid,
+                    "coid": data.custom_visit_oid,
+                    "status": target_status,
+                    "clat": data.end_latitude,
+                    "clng": data.end_longitude,
+                    "notes": initial_notes,
+                    "tcount": cp_cnt,
+                    "vcount": 0 if is_empty_checkout else len(data.checkpoints or {}),
+                }
+            )
+            effective_tv_oid = ins_tv_res.lastrowid or effective_tv_oid
+            db.commit()
     except Exception as tv_comp_err:
         db.rollback()
         print("FIELD_OFFICER_TOUR_VISITS complete error:", tv_comp_err)
+
+    tour_visit_oid = effective_tv_oid
 
     # 2. Keep active SITE_VISIT_SESSIONS open so the officer can perform manual Check-Out from Pending Visits
     # Note: SITE_VISIT_SESSIONS is formally closed when the officer taps [Check-Out] in VisitsScreen.
@@ -1228,18 +1485,21 @@ def complete_tour_visit(
         responses_sql = text("""
             SELECT tr.question_oid, tr.question_text_snapshot, tr.response_text,
                    tr.notes, tr.photos_json, tr.is_critical_snapshot, tr.is_failed,
-                   cp.checkpoint_name
+                   cp.checkpoint_name, tr.checkpoint_oid
             FROM FIELD_OFFICER_TOUR_RESPONSES tr
             LEFT JOIN FIELD_OFFICER_TOUR_QUESTIONS q ON tr.question_oid = q.oid
             LEFT JOIN FIELD_OFFICER_TOUR_CHECKPOINTS cp ON tr.checkpoint_oid = cp.oid
-            WHERE tr.tour_visit_oid = :tvoid
-               OR tr.tour_visit_oid IN (SELECT oid FROM FIELD_OFFICER_TOUR_VISITS WHERE visit_uid = :vuid)
-            ORDER BY tr.oid
+            WHERE (:tvoid > 0 AND tr.tour_visit_oid = :tvoid)
+               OR (:vuid != '' AND tr.tour_visit_oid IN (SELECT oid FROM FIELD_OFFICER_TOUR_VISITS WHERE visit_uid = :vuid))
+            ORDER BY COALESCE(cp.sequence_order, 999), tr.checkpoint_oid, tr.oid
         """)
         resp_rows = db.execute(responses_sql, {"tvoid": tour_visit_oid, "vuid": data.execution_uuid or ""}).fetchall()
 
         checklist_items = []
         all_photos = []
+        seen_cp_q_pairs = set()
+        answered_cp_oids = set()
+
         for r in resp_rows:
             p_list = []
             if r[4]:
@@ -1250,6 +1510,9 @@ def complete_tour_visit(
             all_photos.extend(p_list)
 
             cp_tag = f"[{r[7]}] " if r[7] else ""
+            seen_cp_q_pairs.add((int(r[8]) if r[8] is not None else 0, int(r[0]) if r[0] is not None else 0))
+            if r[8] is not None:
+                answered_cp_oids.add(int(r[8]))
             checklist_items.append({
                 "question": f"{cp_tag}{r[1] or 'Tour Question'}",
                 "status": r[2] or "Satisfactory",
@@ -1260,56 +1523,160 @@ def complete_tour_visit(
                 "is_failure": bool(r[6]),
             })
 
-        # Priority 1: Extract from data.checkpoints if provided by frontend
-        raw_checkpoints = data.checkpoints
-        if not checklist_items and raw_checkpoints:
+        def merge_checkpoint_dict(cp_dict: Optional[Dict[str, Any]]):
+            if not cp_dict or not isinstance(cp_dict, dict):
+                return
+            for cp_k, cp_v in cp_dict.items():
+                if not isinstance(cp_v, dict):
+                    continue
+                try:
+                    cp_oid_int = int(cp_v.get("checkpoint_oid") or cp_k)
+                except Exception:
+                    cp_oid_int = 0
+
+                cp_title = cp_v.get("checkpoint_name") or cp_v.get("name")
+                if not cp_title and cp_oid_int:
+                    cp_title = db.execute(
+                        text("SELECT checkpoint_name FROM FIELD_OFFICER_TOUR_CHECKPOINTS WHERE oid = :oid"),
+                        {"oid": cp_oid_int},
+                    ).scalar()
+                cp_title = cp_title or "Checkpoint"
+                cp_tag = f"[{cp_title}] "
+
+                resps = cp_v.get("responses") or {}
+                if not isinstance(resps, dict):
+                    continue
+                for q_k, q_v in resps.items():
+                    if not isinstance(q_v, dict):
+                        continue
+                    try:
+                        q_oid_int = int(q_v.get("question_oid") or q_k)
+                    except Exception:
+                        q_oid_int = 0
+
+                    if (cp_oid_int, q_oid_int) in seen_cp_q_pairs:
+                        continue
+
+                    resp_val = str(q_v.get("response_value") or "").strip()
+                    comment_val = str(q_v.get("comment") or "").strip()
+                    q_photos = [
+                        p.get("uploaded_url")
+                        for p in (q_v.get("photos") or [])
+                        if isinstance(p, dict) and p.get("uploaded_url")
+                    ]
+                    if not resp_val and not comment_val and not q_photos:
+                        continue
+
+                    q_text = q_v.get("question_text") or q_v.get("text")
+                    q_type = "TEXT"
+                    q_mand = 1
+                    q_crit = 1 if q_v.get("is_critical_violation") else 0
+                    if q_oid_int:
+                        q_row = db.execute(
+                            text("SELECT question_text, response_type, is_mandatory, is_critical FROM FIELD_OFFICER_TOUR_QUESTIONS WHERE oid = :qoid"),
+                            {"qoid": q_oid_int},
+                        ).fetchone()
+                        if q_row:
+                            q_text = q_text or q_row[0]
+                            q_type = q_row[1] or q_type
+                            q_mand = q_row[2] if q_row[2] is not None else q_mand
+                            q_crit = q_row[3] if q_row[3] is not None else q_crit
+                    q_text = q_text or "Tour Question"
+
+                    seen_cp_q_pairs.add((cp_oid_int, q_oid_int))
+                    if cp_oid_int:
+                        answered_cp_oids.add(cp_oid_int)
+                    all_photos.extend(q_photos)
+                    checklist_items.append({
+                        "question": f"{cp_tag}{q_text}",
+                        "status": resp_val or "Satisfactory",
+                        "answer": resp_val or "Satisfactory",
+                        "remarks": comment_val,
+                        "photos": q_photos,
+                        "is_critical": bool(q_v.get("is_critical_violation")),
+                        "is_failure": bool(q_v.get("is_failure")),
+                    })
+
+                    if tour_visit_oid > 0 and cp_oid_int > 0 and q_oid_int > 0:
+                        try:
+                            rating_val = int(resp_val) if q_type == "RATING" and resp_val.isdigit() else None
+                            db.execute(
+                                text("""
+                                    INSERT INTO FIELD_OFFICER_TOUR_RESPONSES (
+                                        tour_visit_oid, checkpoint_oid, question_oid, question_text_snapshot,
+                                        response_type_snapshot, is_mandatory_snapshot, is_critical_snapshot,
+                                        response_text, rating_value, is_failed, photos_json, notes, submitted_at
+                                    ) VALUES (
+                                        :tvoid, :cpoid, :qoid, :qtext,
+                                        :qtype, :qmand, :qcrit,
+                                        :rtext, :rval, :isfail, :pjson, :notes, NOW()
+                                    )
+                                    ON DUPLICATE KEY UPDATE
+                                        response_text = VALUES(response_text),
+                                        rating_value = VALUES(rating_value),
+                                        is_failed = VALUES(is_failed),
+                                        photos_json = VALUES(photos_json),
+                                        notes = VALUES(notes),
+                                        submitted_at = NOW()
+                                """),
+                                {
+                                    "tvoid": tour_visit_oid,
+                                    "cpoid": cp_oid_int,
+                                    "qoid": q_oid_int,
+                                    "qtext": q_text,
+                                    "qtype": q_type,
+                                    "qmand": q_mand,
+                                    "qcrit": q_crit,
+                                    "rtext": resp_val,
+                                    "rval": rating_val,
+                                    "isfail": 1 if q_v.get("is_failure") else 0,
+                                    "pjson": json.dumps(q_photos),
+                                    "notes": comment_val,
+                                },
+                            )
+                            db.commit()
+                        except Exception:
+                            db.rollback()
+
+        # Always merge any checkpoints/responses passed in data.checkpoints or tour_snapshot_json
+        if data.checkpoints:
             try:
-                for cp_k, cp_v in raw_checkpoints.items():
-                    cp_title = cp_v.get("checkpoint_name") or cp_v.get("name") or "Checkpoint"
-                    cp_tag = f"[{cp_title}] "
-                    resps = cp_v.get("responses") or {}
-                    for q_k, q_v in resps.items():
-                        q_photos = [p.get("uploaded_url") for p in q_v.get("photos", []) if p.get("uploaded_url")]
-                        all_photos.extend(q_photos)
-                        checklist_items.append({
-                            "question": f"{cp_tag}{q_v.get('question_text') or q_v.get('text') or 'Tour Question'}",
-                            "status": q_v.get("response_value") or "Satisfactory",
-                            "answer": q_v.get("response_value") or "Satisfactory",
-                            "remarks": q_v.get("comment") or "",
-                            "photos": q_photos,
-                            "is_critical": bool(q_v.get("is_critical_violation")),
-                            "is_failure": bool(q_v.get("is_failure")),
-                        })
+                merge_checkpoint_dict(data.checkpoints)
             except Exception as parse_err:
                 print("Error extracting checklist from data.checkpoints:", parse_err)
 
-        # Priority 2: Fallback to tour_snapshot_json if responses table and data.checkpoints were empty
-        if not checklist_items:
-            snap_row = db.execute(
-                text("SELECT tour_snapshot_json FROM FIELD_OFFICER_TOUR_VISITS WHERE oid = :tvoid OR visit_uid = :vuid LIMIT 1"),
-                {"tvoid": tour_visit_oid, "vuid": data.execution_uuid or ""}
-            ).fetchone()
-            if snap_row and snap_row[0]:
-                try:
-                    snap_data = json.loads(snap_row[0]) if isinstance(snap_row[0], str) else snap_row[0]
-                    if isinstance(snap_data, dict):
-                        for cp_id, cp_val in snap_data.items():
-                            cp_label = f"[{cp_val.get('checkpoint_name', 'Checkpoint')}] "
-                            resps = cp_val.get("responses", {})
-                            for q_id, q_val in resps.items():
-                                q_p_list = [p.get("uploaded_url") for p in q_val.get("photos", []) if p.get("uploaded_url")]
-                                all_photos.extend(q_p_list)
-                                checklist_items.append({
-                                    "question": f"{cp_label}{q_val.get('question_text', 'Tour Checkpoint Question')}",
-                                    "status": q_val.get("response_value") or "Satisfactory",
-                                    "answer": q_val.get("response_value") or "Satisfactory",
-                                    "remarks": q_val.get("comment") or "",
-                                    "photos": q_p_list,
-                                    "is_critical": bool(q_val.get("is_critical_violation")),
-                                    "is_failure": bool(q_val.get("is_failure")),
-                                })
-                except Exception as snap_err:
-                    print("Snapshot parse fallback warning:", snap_err)
+        snap_row = db.execute(
+            text("SELECT tour_snapshot_json FROM FIELD_OFFICER_TOUR_VISITS WHERE (:tvoid > 0 AND oid = :tvoid) OR (:vuid != '' AND visit_uid = :vuid) LIMIT 1"),
+            {"tvoid": tour_visit_oid, "vuid": data.execution_uuid or ""}
+        ).fetchone()
+        if snap_row and snap_row[0]:
+            try:
+                snap_data = json.loads(snap_row[0]) if isinstance(snap_row[0], str) else snap_row[0]
+                merge_checkpoint_dict(snap_data)
+            except Exception as snap_err:
+                print("Snapshot parse merge warning:", snap_err)
+
+        # Ensure verified_checkpoints_count on FIELD_OFFICER_TOUR_VISITS reflects actual verified/completed checkpoints
+        if tour_visit_oid > 0 and not is_empty_checkout:
+            try:
+                verif_from_payload = sum(
+                    1
+                    for cp_v in (data.checkpoints or {}).values()
+                    if isinstance(cp_v, dict)
+                    and (cp_v.get("status") == "completed" or cp_v.get("verification_status") == "server_verified")
+                )
+                verif_count_final = max(verif_from_payload, len(answered_cp_oids))
+                db.execute(
+                    text("""
+                        UPDATE FIELD_OFFICER_TOUR_VISITS
+                        SET verified_checkpoints_count = GREATEST(verified_checkpoints_count, :vc)
+                        WHERE oid = :tvoid
+                    """),
+                    {"vc": verif_count_final, "tvoid": tour_visit_oid},
+                )
+                db.commit()
+            except Exception:
+                db.rollback()
 
         check_out_time = datetime.now().strftime("%H:%M")
 
@@ -1367,12 +1734,20 @@ def complete_tour_visit(
                     LIMIT 1
                 """), {"tvoid": tour_visit_oid, "vuid": data.execution_uuid or ""}).fetchone()
 
-                s_oid = tv_info[1] if tv_info else None
-                c_oid = tv_info[2] if tv_info else None
+                s_oid = tv_info[1] if (tv_info and tv_info[1]) else data.site_oid
+                c_oid = tv_info[2] if (tv_info and tv_info[2]) else data.custom_visit_oid
                 o_oid = tv_info[3] if tv_info else emp_oid
-                t_oid = tv_info[0] if tv_info else 101
+                t_oid = tv_info[0] if (tv_info and tv_info[0]) else (data.tour_oid or 101)
                 v_date = str(tv_info[5]) if (tv_info and tv_info[5]) else date.today().strftime("%Y-%m-%d")
                 cin_time = str(tv_info[6])[:5] if (tv_info and tv_info[6]) else datetime.now().strftime("%H:%M")
+
+                if not s_oid and not c_oid and t_oid:
+                    assign_site = db.execute(
+                        text("SELECT site_oid FROM FIELD_OFFICER_TOUR_ASSIGNMENTS WHERE tour_oid = :toid AND status = 'ACTIVE' LIMIT 1"),
+                        {"toid": t_oid}
+                    ).scalar()
+                    if assign_site:
+                        s_oid = assign_site
 
                 c_name = "ADIENT INDIA PVT LTD"
                 s_name = "ADIENT - PIMPRI"
@@ -1495,14 +1870,14 @@ def complete_tour_visit(
                         :cin, :cout, 'Completed', 'Dynamic Tour', :clist, :photos, :notes, NOW()
                     )
                 """), {
-                    "roid": data.execution_uuid,
+                    "roid": data.execution_uuid or str(uuid.uuid4()),
                     "rid": active_report_id,
                     "vdate": date.today().strftime("%Y-%m-%d"),
-                    "sid": s_oid if 's_oid' in locals() else None,
-                    "cid": c_oid if 'c_oid' in locals() else None,
+                    "sid": s_oid if 's_oid' in locals() else data.site_oid,
+                    "cid": c_oid if 'c_oid' in locals() else data.custom_visit_oid,
                     "emp": emp_oid,
                     "officer": officer_name,
-                    "cin": datetime.now().strftime("%H:%M"),
+                    "cin": cin_time if 'cin_time' in locals() else datetime.now().strftime("%H:%M"),
                     "cout": check_out_time,
                     "clist": json.dumps(checklist_items),
                     "photos": json.dumps(all_photos),

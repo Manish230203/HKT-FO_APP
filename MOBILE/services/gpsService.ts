@@ -58,18 +58,13 @@ class MobileGPSTracker {
     if (shiftId) this.shiftId = shiftId;
     this.isTracking = true;
 
-    // Check if there is an active site visit session to set initial state
-    try {
-      const activeSession = await api.get(`/site-visit/active?employee_id=${this.employeeId}`);
-      this.hasActiveVisit = !!(activeSession.data && activeSession.data.active_session);
-    } catch {
-      this.hasActiveVisit = false;
-    }
+    // Fetch active site visit status, persist tracking state, and request permissions concurrently
+    const activeSessionPromise = api
+      .get(`/site-visit/active?employee_id=${this.employeeId}`)
+      .then((res) => !!(res.data && res.data.active_session))
+      .catch(() => false);
 
-    console.log(`Starting Native Background GPS tracking for Officer #${this.employeeId}. Active Visit: ${this.hasActiveVisit}`);
-
-    // Persist active tracking state for device reboot / app restart recovery
-    await this.saveActiveSessionState(true, this.employeeId, this.shiftId);
+    const saveStatePromise = this.saveActiveSessionState(true, this.employeeId, this.shiftId);
 
     // 1. Request foreground and background location permissions & Enable High-Accuracy Provider
     try {
@@ -81,12 +76,20 @@ class MobileGPSTracker {
         }
       }
 
-      const { status: fgStatus } = await Location.requestForegroundPermissionsAsync();
+      const existingFg = await Location.getForegroundPermissionsAsync();
+      const fgStatus =
+        existingFg.status === 'granted'
+          ? 'granted'
+          : (await Location.requestForegroundPermissionsAsync()).status;
+
       if (fgStatus === 'granted') {
         try {
-          const { status: bgStatus } = await Location.requestBackgroundPermissionsAsync();
-          if (bgStatus !== 'granted') {
-            console.warn('Background location permission not granted; tracking might pause when screen locked');
+          const existingBg = await Location.getBackgroundPermissionsAsync();
+          if (existingBg.status !== 'granted') {
+            const { status: bgStatus } = await Location.requestBackgroundPermissionsAsync();
+            if (bgStatus !== 'granted') {
+              console.warn('Background location permission not granted; tracking might pause when screen locked');
+            }
           }
         } catch (bgPermErr) {
           console.warn('Background location permission request error:', bgPermErr);
@@ -97,6 +100,10 @@ class MobileGPSTracker {
     } catch (e) {
       console.warn('Error requesting location permissions:', e);
     }
+
+    this.hasActiveVisit = await activeSessionPromise;
+    await saveStatePromise;
+    console.log(`Starting Native Background GPS tracking for Officer #${this.employeeId}. Active Visit: ${this.hasActiveVisit}`);
 
     // 2. Register Native Expo Background Location Task with BestForNavigation high accuracy & dynamic filters
     try {

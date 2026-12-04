@@ -75,6 +75,7 @@ export interface LocalPhoto {
 
 export interface QuestionResponse {
   question_oid: number;
+  question_text?: string;
   response_value: string;
   comment?: string;
   is_critical_violation: boolean;
@@ -85,6 +86,7 @@ export interface QuestionResponse {
 
 export interface CheckpointExecution {
   checkpoint_oid: number;
+  checkpoint_name?: string;
   status: 'locked' | 'active' | 'verified' | 'completed';
   verification_status: 'unverified' | 'local_pending' | 'server_verified' | 'failed';
   verified_at?: string;
@@ -453,6 +455,9 @@ export async function completeTourVisit(
   tourVisitOid: number | string,
   payload: {
     execution_uuid?: string;
+    tour_oid?: number;
+    site_oid?: number;
+    custom_visit_oid?: number;
     notes?: string;
     end_latitude?: number;
     end_longitude?: number;
@@ -537,12 +542,82 @@ export function haversineDistanceMeters(
  * High-accuracy device hardware GPS acquisition on QR scan / GPS verification.
  * Enforces enableHighAccuracy: true for precise checkpoint geofencing.
  */
+let cachedGpsFix: {
+  latitude: number;
+  longitude: number;
+  accuracy: number;
+  timestamp: number;
+} | null = null;
+let inFlightLocationWarmUp: Promise<void> | null = null;
+
+function isFreshAccurateFix(
+  fix: { latitude: number; longitude: number; accuracy: number; timestamp: number } | null,
+  maxAgeMs = 25000,
+  maxAccuracyM = 50
+): boolean {
+  if (!fix || !fix.latitude || !fix.longitude) return false;
+  return Date.now() - fix.timestamp < maxAgeMs && fix.accuracy <= maxAccuracyM;
+}
+
+export async function warmUpLocation(): Promise<void> {
+  if (isFreshAccurateFix(cachedGpsFix, 12000, 50)) return;
+  if (inFlightLocationWarmUp) return inFlightLocationWarmUp;
+
+  inFlightLocationWarmUp = (async () => {
+    try {
+      const perm = await Location.getForegroundPermissionsAsync();
+      if (perm.status !== 'granted') return;
+
+      const lastKnown = await Location.getLastKnownPositionAsync();
+      if (lastKnown?.coords?.latitude && lastKnown?.coords?.longitude) {
+        const candidate = {
+          latitude: lastKnown.coords.latitude,
+          longitude: lastKnown.coords.longitude,
+          accuracy: lastKnown.coords.accuracy || 25,
+          timestamp: lastKnown.timestamp || Date.now(),
+        };
+        if (isFreshAccurateFix(candidate, 25000, 50)) {
+          cachedGpsFix = candidate;
+          return;
+        }
+      }
+
+      const fresh = await Promise.race([
+        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 2000)),
+      ]);
+      if (fresh?.coords?.latitude && fresh?.coords?.longitude) {
+        cachedGpsFix = {
+          latitude: fresh.coords.latitude,
+          longitude: fresh.coords.longitude,
+          accuracy: fresh.coords.accuracy || 15,
+          timestamp: fresh.timestamp || Date.now(),
+        };
+      }
+    } catch {
+      // Non-fatal pre-warm
+    } finally {
+      inFlightLocationWarmUp = null;
+    }
+  })();
+
+  return inFlightLocationWarmUp;
+}
+
 export async function getHighAccuracyLocation(): Promise<{
   latitude: number;
   longitude: number;
   accuracy: number;
 }> {
   try {
+    if (isFreshAccurateFix(cachedGpsFix, 25000, 50) && cachedGpsFix) {
+      return {
+        latitude: cachedGpsFix.latitude,
+        longitude: cachedGpsFix.longitude,
+        accuracy: cachedGpsFix.accuracy,
+      };
+    }
+
     const perm = await Location.getForegroundPermissionsAsync();
     if (perm.status !== 'granted') {
       const req = await Location.requestForegroundPermissionsAsync();
@@ -551,19 +626,51 @@ export async function getHighAccuracyLocation(): Promise<{
       }
     }
 
+    const lastKnown = await Location.getLastKnownPositionAsync();
+    if (lastKnown?.coords?.latitude && lastKnown?.coords?.longitude) {
+      const lastCandidate = {
+        latitude: lastKnown.coords.latitude,
+        longitude: lastKnown.coords.longitude,
+        accuracy: lastKnown.coords.accuracy || 20,
+        timestamp: lastKnown.timestamp || 0,
+      };
+      if (isFreshAccurateFix(lastCandidate, 25000, 50)) {
+        cachedGpsFix = lastCandidate;
+        return {
+          latitude: lastCandidate.latitude,
+          longitude: lastCandidate.longitude,
+          accuracy: lastCandidate.accuracy,
+        };
+      }
+    }
+
     const highPromise = Location.getCurrentPositionAsync({
       accuracy: Location.Accuracy.High,
     });
     const timeoutPromise = new Promise<null>((resolve) =>
-      setTimeout(() => resolve(null), 3500)
+      setTimeout(() => resolve(null), 2000)
     );
 
     const pos = await Promise.race([highPromise, timeoutPromise]);
-    if (pos && pos.coords) {
-      return {
+    if (pos && pos.coords && pos.coords.latitude && pos.coords.longitude) {
+      cachedGpsFix = {
         latitude: pos.coords.latitude,
         longitude: pos.coords.longitude,
         accuracy: pos.coords.accuracy || 10,
+        timestamp: pos.timestamp || Date.now(),
+      };
+      return {
+        latitude: cachedGpsFix.latitude,
+        longitude: cachedGpsFix.longitude,
+        accuracy: cachedGpsFix.accuracy,
+      };
+    }
+
+    if (lastKnown?.coords?.latitude && lastKnown?.coords?.longitude && Date.now() - (lastKnown.timestamp || 0) < 180000) {
+      return {
+        latitude: lastKnown.coords.latitude,
+        longitude: lastKnown.coords.longitude,
+        accuracy: lastKnown.coords.accuracy || 25,
       };
     }
 

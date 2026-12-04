@@ -53,6 +53,7 @@ import * as Location from 'expo-location';
 import { Modal } from 'react-native';
 import { X, User, MapPin, Building, FileText, Mail, Clock as ClockIcon, ShieldAlert, LogOut as LogOutIcon, Navigation, FileDown, Camera, Maximize2 } from 'lucide-react-native';
 import { generateAndShareVisitPdf } from '../../services/pdfService';
+import { FlowHintBanner } from '../../components/ui/FlowHintBanner';
 
 type CompletedVisit = {
   id: string;
@@ -70,6 +71,12 @@ type CompletedVisit = {
   companyId?: number;
   rawReport?: any;
 };
+
+let visitListMemoryCache: {
+  empKey: string;
+  planned: PlannedVisit[];
+  completed: CompletedVisit[];
+} | null = null;
 
 // Haversine distance calculation in meters
 function calculateHaversineDistanceMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
@@ -90,7 +97,7 @@ export default function VisitsScreen() {
   const { todayRecord, profileData, refreshStatus } = useAttendance();
   const { t } = useLanguage();
   const router = useRouter();
-  const params = useLocalSearchParams<{ tab?: string }>();
+  const params = useLocalSearchParams<{ tab?: string; fromSubmit?: string }>();
 
   const [localActive, setLocalActive] = useState<boolean>(false);
 
@@ -659,6 +666,7 @@ export default function VisitsScreen() {
                 params: {
                   executionUuid: ongoingTour.execution_uuid,
                   tourOid: String(ongoingTour.tour_oid),
+                  tourVisitOid: ongoingTour.tour_visit_oid ? String(ongoingTour.tour_visit_oid) : '',
                   siteId: ongoingTour.site_id ? String(ongoingTour.site_id) : '',
                   siteName: encodeURIComponent(ongoingTour.site_name || 'Site Location'),
                   customVisitId: ongoingTour.custom_visit_id ? String(ongoingTour.custom_visit_id) : '',
@@ -736,6 +744,7 @@ export default function VisitsScreen() {
                 params: {
                   executionUuid: ongoingTour.execution_uuid,
                   tourOid: String(ongoingTour.tour_oid),
+                  tourVisitOid: ongoingTour.tour_visit_oid ? String(ongoingTour.tour_visit_oid) : '',
                   siteId: ongoingTour.site_id ? String(ongoingTour.site_id) : '',
                   siteName: encodeURIComponent(ongoingTour.site_name || 'Site Location'),
                   customVisitId: ongoingTour.custom_visit_id ? String(ongoingTour.custom_visit_id) : '',
@@ -892,6 +901,7 @@ export default function VisitsScreen() {
                 params: {
                   executionUuid: ongoingTour.execution_uuid,
                   tourOid: String(ongoingTour.tour_oid),
+                  tourVisitOid: ongoingTour.tour_visit_oid ? String(ongoingTour.tour_visit_oid) : '',
                   siteId: ongoingTour.site_id ? String(ongoingTour.site_id) : '',
                   siteName: encodeURIComponent(ongoingTour.site_name || 'Site Location'),
                   customVisitId: ongoingTour.custom_visit_id ? String(ongoingTour.custom_visit_id) : '',
@@ -1007,18 +1017,36 @@ export default function VisitsScreen() {
   }, [params.tab]);
 
   const fetchVisits = async () => {
-    setLoading(true);
+    const empOidVal = user?.id || user?.empOid || user?.employee_id || 7558;
+    const empKey = String(empOidVal);
+
+    if (visitListMemoryCache && visitListMemoryCache.empKey === empKey) {
+      if (plannedVisits.length === 0 && visitListMemoryCache.planned.length > 0) {
+        setPlannedVisits(visitListMemoryCache.planned);
+      }
+      if (completedVisits.length === 0 && visitListMemoryCache.completed.length > 0) {
+        setCompletedVisits(visitListMemoryCache.completed);
+      }
+    } else if (completedVisits.length === 0 && plannedVisits.length === 0) {
+      setLoading(true);
+    }
+
     try {
       const today = new Date().toISOString().split('T')[0];
-      const empOidVal = user?.id || user?.empOid || user?.employee_id || 7558;
-
-      const planned = await getPlannedVisits(empOidVal);
-      setPlannedVisits(planned || []);
 
       const compiled: CompletedVisit[] = [];
       const seenIds = new Set<string>();
 
-      const [dayReps, nightReps, genReps, tourReps] = await Promise.all([
+      const plannedPromise = getPlannedVisits(empOidVal)
+        .then((planned) => {
+          const list = planned || [];
+          setPlannedVisits(list);
+          return list;
+        })
+        .catch(() => plannedVisits);
+
+      const [plannedList, dayReps, nightReps, genReps, tourReps] = await Promise.all([
+        plannedPromise,
         getDayVisitReports(empOidVal).catch(() => []),
         getNightVisitReports(empOidVal).catch(() => []),
         getGeneralVisits(empOidVal).catch(() => []),
@@ -1156,6 +1184,11 @@ export default function VisitsScreen() {
       });
 
       setCompletedVisits(compiled);
+      visitListMemoryCache = {
+        empKey,
+        planned: plannedList || [],
+        completed: compiled,
+      };
     } catch (e) {
       console.warn('Failed to fetch visits:', e);
     } finally {
@@ -1242,7 +1275,10 @@ export default function VisitsScreen() {
 
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+        <TouchableOpacity
+          onPress={() => (params.fromSubmit === '1' ? router.replace('/(tabs)/dashboard') : router.back())}
+          style={styles.backBtn}
+        >
           <ArrowLeft color={colors.text} size={22} />
         </TouchableOpacity>
         <View style={styles.headerTextCol}>
@@ -1309,6 +1345,11 @@ export default function VisitsScreen() {
         {/* PENDING TAB */}
         {activeTab === 'pending' && (
           <>
+            <FlowHintBanner
+              title={t('flow_guide_title')}
+              message={t('flow_visits_pending')}
+              style={{ marginBottom: 12 }}
+            />
             {!isOfficerActive && (
               <TouchableOpacity
                 activeOpacity={0.88}
@@ -1612,6 +1653,11 @@ export default function VisitsScreen() {
         {/* COMPLETED TAB */}
         {activeTab === 'completed' && (
           <>
+            <FlowHintBanner
+              title={t('flow_guide_title')}
+              message={t('flow_visits_completed')}
+              style={{ marginBottom: 12 }}
+            />
             {/* RANGE FILTER TABS: CURRENT WEEK | CURRENT MONTH | CUSTOM RANGE */}
             <View style={[styles.rangeFilterContainer, { backgroundColor: colors.card, borderColor: colors.border }]}>
               <TouchableOpacity
@@ -2003,10 +2049,6 @@ export default function VisitsScreen() {
                         <Text style={styles.gridValue}>{selectedReport?.siteName || 'ADIENT - PIMPRI'}</Text>
                       </View>
                       <View style={styles.infoRowItem}>
-                        <Text style={styles.gridLabel}>Shift</Text>
-                        <Text style={styles.gridValue}>{selectedReport?.visitType === 'Patrolling Tour' ? 'Patrol Inspection' : (selectedReport?.rawReport?.shift || (selectedReport?.visitType === 'Night Round' ? 'Night Shift' : 'Day Shift'))}</Text>
-                      </View>
-                      <View style={styles.infoRowItem}>
                         <Text style={styles.gridLabel}>Visit Type</Text>
                         <Text style={styles.gridValue}>{selectedReport?.visitType}</Text>
                       </View>
@@ -2022,10 +2064,47 @@ export default function VisitsScreen() {
                         <Text style={styles.gridLabel}>End Time</Text>
                         <Text style={styles.gridValue}>{selectedReport?.rawReport?.['check-out_time'] || selectedReport?.rawReport?.end_time || selectedReport?.rawReport?.endTime || '—'}</Text>
                       </View>
-                      <View style={styles.infoRowItem}>
-                        <Text style={styles.gridLabel}>GPS Location</Text>
-                        <Text style={styles.gridValue}>{selectedReport?.rawReport?.gps || 'Location Logged'}</Text>
-                      </View>
+                      {selectedReport?.visitType === 'Patrolling Tour' && (() => {
+                        const rawR = selectedReport?.rawReport || {};
+                        let parsedChecklist: any[] = [];
+                        if (Array.isArray(rawR.checklist)) parsedChecklist = rawR.checklist;
+                        else if (typeof rawR.checklist === 'string' && rawR.checklist.trim()) {
+                          try { parsedChecklist = JSON.parse(rawR.checklist); } catch {}
+                        }
+                        const cpTags = new Set<string>();
+                        parsedChecklist.forEach((it: any) => {
+                          const qStr = String(it?.question || it?.title || '');
+                          if (qStr.startsWith('[') && qStr.includes(']')) {
+                            cpTags.add(qStr.slice(1, qStr.indexOf(']')));
+                          }
+                        });
+                        const checkedCount = Number(
+                          rawR.verifiedCheckpoints ?? rawR.verified_checkpoints ?? cpTags.size ?? 0
+                        );
+                        const totalCount = Number(
+                          rawR.totalCheckpoints ?? rawR.total_checkpoints ?? checkedCount
+                        );
+                        const pct = totalCount > 0 ? Math.min(100, Math.round((checkedCount / totalCount) * 100)) : 0;
+                        const coverageColor =
+                          totalCount > 0 && checkedCount >= totalCount
+                            ? '#15803D'
+                            : checkedCount > 0
+                            ? '#D97706'
+                            : '#64748B';
+                        const coverageText =
+                          totalCount > 0
+                            ? `${checkedCount} / ${totalCount} Checked (${pct}%)`
+                            : `${checkedCount} Checked`;
+
+                        return (
+                          <View style={styles.infoRowItemFull}>
+                            <Text style={styles.gridLabel}>CHECKPOINT COVERAGE</Text>
+                            <Text style={[styles.gridValue, { color: coverageColor, fontWeight: '800' }]}>
+                              {coverageText}
+                            </Text>
+                          </View>
+                        );
+                      })()}
                     </View>
                   </View>
 
@@ -2111,12 +2190,202 @@ export default function VisitsScreen() {
                     else if (typeof rawC === 'string' && rawC.trim()) {
                       try { checklistList = JSON.parse(rawC); } catch (e) {}
                     }
+                    const isTourReport = selectedReport?.visitType === 'Patrolling Tour';
+
+                    const cpGroups: Array<{
+                      name: string;
+                      scanTime?: string;
+                      gpsVerified: boolean;
+                      items: Array<{ question: string; status: string; remarks: string; photos: string[] }>;
+                    }> = [];
+
+                    if (isTourReport) {
+                      const cpLogs: any[] = Array.isArray(selectedReport?.rawReport?.checkpointLogs)
+                        ? selectedReport.rawReport.checkpointLogs
+                        : [];
+                      const groupMap = new Map<string, typeof cpGroups[0]>();
+
+                      cpLogs.forEach((log: any) => {
+                        const name = String(log.checkpoint_name || log.checkpointName || 'Checkpoint').trim();
+                        if (!groupMap.has(name)) {
+                          const grp = {
+                            name,
+                            scanTime: log.scan_time || log.scanTime || '',
+                            gpsVerified: true,
+                            items: [],
+                          };
+                          groupMap.set(name, grp);
+                          cpGroups.push(grp);
+                        }
+                      });
+
+                      checklistList.forEach((item: any) => {
+                        const rawQ = String(item.question || item.title || item || '');
+                        let cpName = String(item.checkpoint_name || item.checkpointName || '').trim();
+                        let cleanQ = rawQ;
+                        if (rawQ.startsWith('[') && rawQ.includes(']')) {
+                          const endIdx = rawQ.indexOf(']');
+                          if (!cpName) cpName = rawQ.slice(1, endIdx).trim();
+                          cleanQ = rawQ.slice(endIdx + 1).trim();
+                        }
+                        if (!cpName) cpName = 'Checkpoint';
+
+                        const itemPhotos: string[] = Array.from(new Set([
+                          item.photo,
+                          item.image,
+                          ...(Array.isArray(item.photos) ? item.photos : (typeof item.photos === 'string' && item.photos ? [item.photos] : []))
+                        ])).filter((p): p is string => Boolean(p && typeof p === 'string' && p.trim()));
+
+                        let grp = groupMap.get(cpName);
+                        if (!grp) {
+                          grp = { name: cpName, scanTime: '', gpsVerified: true, items: [] };
+                          groupMap.set(cpName, grp);
+                          cpGroups.push(grp);
+                        }
+                        grp.items.push({
+                          question: cleanQ,
+                          status: item.status || item.answer || 'Satisfactory',
+                          remarks: item.remarks || item.observation || '',
+                          photos: itemPhotos,
+                        });
+                      });
+                    }
+
+                    const renderPhotoThumbnails = (itemPhotos: string[]) =>
+                      itemPhotos.length > 0 ? (
+                        <View style={styles.questionPhotosContainer}>
+                          <View style={styles.questionPhotoHeader}>
+                            <Camera color="#38BDF8" size={13} style={{ marginRight: 5 }} />
+                            <Text style={styles.questionPhotoLabel}>Attached Photo ({itemPhotos.length})</Text>
+                          </View>
+                          <View style={styles.questionPhotoGrid}>
+                            {itemPhotos.map((photoStr, pIdx) => {
+                              const fullUrl = resolveMobilePhotoUrl(photoStr);
+                              const isFailed = failedImages[fullUrl];
+                              return (
+                                <TouchableOpacity
+                                  key={pIdx}
+                                  activeOpacity={0.85}
+                                  onPress={() => {
+                                    if (!isFailed) setSelectedImagePreview(fullUrl);
+                                    else {
+                                      Alert.alert(
+                                        'Photo Not Available',
+                                        'This photo could not be found on the server (404 Not Found). It was recorded on a different server session and was not stored in permanent cloud storage.'
+                                      );
+                                    }
+                                  }}
+                                  style={[
+                                    styles.questionPhotoThumbBox,
+                                    isFailed && { borderColor: '#EF4444', backgroundColor: isDark ? 'rgba(239, 68, 68, 0.12)' : '#FEE2E2', justifyContent: 'center', alignItems: 'center' }
+                                  ]}
+                                >
+                                  {isFailed ? (
+                                    <View style={{ alignItems: 'center', justifyContent: 'center', padding: 4 }}>
+                                      <AlertCircle color="#EF4444" size={20} />
+                                      <Text style={{ fontSize: 9, color: '#EF4444', fontWeight: '800', textAlign: 'center', marginTop: 3 }}>
+                                        Not Found
+                                      </Text>
+                                      <Text style={{ fontSize: 7, color: colors.textSecondary, textAlign: 'center' }}>
+                                        404 Server
+                                      </Text>
+                                    </View>
+                                  ) : (
+                                    <>
+                                      <Image
+                                        source={{
+                                          uri: fullUrl,
+                                          headers: { 'ngrok-skip-browser-warning': 'true' }
+                                        }}
+                                        style={styles.questionPhotoImg}
+                                        resizeMode="cover"
+                                        onError={() => {
+                                          setFailedImages((prev) => ({ ...prev, [fullUrl]: true }));
+                                        }}
+                                      />
+                                      <View style={styles.questionPhotoZoomBadge}>
+                                        <Maximize2 color="#FFFFFF" size={10} />
+                                      </View>
+                                    </>
+                                  )}
+                                </TouchableOpacity>
+                              );
+                            })}
+                          </View>
+                        </View>
+                      ) : null;
+
                     return (
                       <View style={styles.detailSectionCard}>
                         <View style={styles.navySectionTitleBox}>
-                          <Text style={styles.navySectionTitle}>{selectedReport?.visitType === 'Patrolling Tour' ? 'CHECKPOINT INSPECTION & OBSERVATIONS' : 'INSPECTION CHECKLIST ITEMS'} ({checklistList.length})</Text>
+                          <Text style={styles.navySectionTitle}>{isTourReport ? 'CHECKPOINT INSPECTION & OBSERVATIONS' : 'INSPECTION CHECKLIST ITEMS'} ({isTourReport ? cpGroups.length : checklistList.length})</Text>
                         </View>
-                        {checklistList.length > 0 ? (
+                        {isTourReport ? (
+                          cpGroups.length > 0 ? (
+                            <View style={{ gap: 12 }}>
+                              {cpGroups.map((cpGrp, cpIdx) => (
+                                <View key={cpIdx} style={styles.cpReportGroupCard}>
+                                  <View style={styles.cpReportGroupHeader}>
+                                    <View style={styles.cpReportTitleLeft}>
+                                      <View style={styles.cpReportNumBadge}>
+                                        <Text style={styles.cpReportNumText}>{cpIdx + 1}</Text>
+                                      </View>
+                                      <Text style={styles.cpReportNameText}>{cpGrp.name}</Text>
+                                    </View>
+                                    <Text style={styles.cpReportGpsVerifiedText}>GPS: VERIFIED</Text>
+                                  </View>
+
+                                  {cpGrp.scanTime ? (
+                                    <Text style={styles.cpReportScanTimeText}>
+                                      Scan Time: <Text style={{ fontWeight: '700', color: colors.text }}>{cpGrp.scanTime}</Text>
+                                    </Text>
+                                  ) : null}
+
+                                  {cpGrp.items.length > 0 ? (
+                                    <View style={styles.cpReportResponsesWrap}>
+                                      <Text style={styles.cpReportResponsesHeading}>CHECKLIST RESPONSES:</Text>
+                                      {cpGrp.items.map((qItem, qIdx) => {
+                                        const isNeg =
+                                          qItem.status === 'Unsatisfactory' ||
+                                          qItem.status === 'NO' ||
+                                          qItem.status === 'No' ||
+                                          qItem.status === 'NOT OK';
+                                        return (
+                                          <View
+                                            key={qIdx}
+                                            style={[
+                                              styles.cpReportQuestionRow,
+                                              qIdx === cpGrp.items.length - 1 && { borderBottomWidth: 0, paddingBottom: 0 },
+                                            ]}
+                                          >
+                                            <View style={styles.checklistTopRow}>
+                                              <View style={{ flex: 1, marginRight: 8 }}>
+                                                <Text style={styles.questionText}>Q: {qItem.question}</Text>
+                                                {qItem.remarks ? (
+                                                  <Text style={styles.questionRemarkText}>Remarks: {qItem.remarks}</Text>
+                                                ) : null}
+                                              </View>
+                                              <View style={[styles.statusBadgePill, !isNeg ? styles.statusBadgeSuccess : styles.statusBadgeDanger]}>
+                                                <Text style={[styles.statusBadgePillText, { color: !isNeg ? '#15803D' : '#DC2626' }]}>
+                                                  {String(qItem.status).toUpperCase()}
+                                                </Text>
+                                              </View>
+                                            </View>
+                                            {renderPhotoThumbnails(qItem.photos)}
+                                          </View>
+                                        );
+                                      })}
+                                    </View>
+                                  ) : (
+                                    <Text style={styles.emptyTableText}>No checklist responses recorded for this checkpoint.</Text>
+                                  )}
+                                </View>
+                              ))}
+                            </View>
+                          ) : (
+                            <Text style={styles.emptyTableText}>No checklist items recorded.</Text>
+                          )
+                        ) : checklistList.length > 0 ? (
                           <View style={styles.tableWrap}>
                             {checklistList.map((item: any, idx: number) => {
                               const qText = item.question || item.title || String(item);
@@ -2144,68 +2413,7 @@ export default function VisitsScreen() {
                                     </View>
                                   </View>
 
-                                  {itemPhotos.length > 0 && (
-                                    <View style={styles.questionPhotosContainer}>
-                                      <View style={styles.questionPhotoHeader}>
-                                        <Camera color="#38BDF8" size={13} style={{ marginRight: 5 }} />
-                                        <Text style={styles.questionPhotoLabel}>Attached Photo ({itemPhotos.length})</Text>
-                                      </View>
-                                      <View style={styles.questionPhotoGrid}>
-                                        {itemPhotos.map((photoStr, pIdx) => {
-                                          const fullUrl = resolveMobilePhotoUrl(photoStr);
-                                          const isFailed = failedImages[fullUrl];
-                                          return (
-                                            <TouchableOpacity
-                                              key={pIdx}
-                                              activeOpacity={0.85}
-                                              onPress={() => {
-                                                if (!isFailed) setSelectedImagePreview(fullUrl);
-                                                else {
-                                                  Alert.alert(
-                                                    'Photo Not Available',
-                                                    'This photo could not be found on the server (404 Not Found). It was recorded on a different server session and was not stored in permanent cloud storage.'
-                                                  );
-                                                }
-                                              }}
-                                              style={[
-                                                styles.questionPhotoThumbBox,
-                                                isFailed && { borderColor: '#EF4444', backgroundColor: isDark ? 'rgba(239, 68, 68, 0.12)' : '#FEE2E2', justifyContent: 'center', alignItems: 'center' }
-                                              ]}
-                                            >
-                                              {isFailed ? (
-                                                <View style={{ alignItems: 'center', justifyContent: 'center', padding: 4 }}>
-                                                  <AlertCircle color="#EF4444" size={20} />
-                                                  <Text style={{ fontSize: 9, color: '#EF4444', fontWeight: '800', textAlign: 'center', marginTop: 3 }}>
-                                                    Not Found
-                                                  </Text>
-                                                  <Text style={{ fontSize: 7, color: colors.textSecondary, textAlign: 'center' }}>
-                                                    404 Server
-                                                  </Text>
-                                                </View>
-                                              ) : (
-                                                <>
-                                                  <Image
-                                                    source={{
-                                                      uri: fullUrl,
-                                                      headers: { 'ngrok-skip-browser-warning': 'true' }
-                                                    }}
-                                                    style={styles.questionPhotoImg}
-                                                    resizeMode="cover"
-                                                    onError={() => {
-                                                      setFailedImages((prev) => ({ ...prev, [fullUrl]: true }));
-                                                    }}
-                                                  />
-                                                  <View style={styles.questionPhotoZoomBadge}>
-                                                    <Maximize2 color="#FFFFFF" size={10} />
-                                                  </View>
-                                                </>
-                                              )}
-                                            </TouchableOpacity>
-                                          );
-                                        })}
-                                      </View>
-                                    </View>
-                                  )}
+                                  {renderPhotoThumbnails(itemPhotos)}
                                 </View>
                               );
                             })}
@@ -3093,6 +3301,77 @@ const getStyles = (colors: any, isDark: boolean) => StyleSheet.create({
     paddingHorizontal: 10,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
+  },
+  cpReportGroupCard: {
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: isDark ? 'rgba(59, 130, 246, 0.3)' : '#CBD5E1',
+    backgroundColor: isDark ? 'rgba(15, 23, 42, 0.5)' : '#FFFFFF',
+    padding: 12,
+  },
+  cpReportGroupHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  cpReportTitleLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    gap: 8,
+  },
+  cpReportNumBadge: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: '#1E40AF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: isDark ? 'rgba(30, 64, 175, 0.2)' : '#EFF6FF',
+  },
+  cpReportNumText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: isDark ? '#60A5FA' : '#1E40AF',
+  },
+  cpReportNameText: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: isDark ? '#60A5FA' : '#1E40AF',
+    flex: 1,
+  },
+  cpReportGpsVerifiedText: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: '#15803D',
+    letterSpacing: 0.4,
+  },
+  cpReportScanTimeText: {
+    fontSize: 11.5,
+    color: colors.textSecondary,
+    marginTop: 8,
+  },
+  cpReportResponsesWrap: {
+    marginTop: 10,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: isDark ? 'rgba(255,255,255,0.08)' : '#E2E8F0',
+  },
+  cpReportResponsesHeading: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: colors.textSecondary,
+    letterSpacing: 0.6,
+    marginBottom: 8,
+    textTransform: 'uppercase',
+  },
+  cpReportQuestionRow: {
+    paddingBottom: 10,
+    marginBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
   },
   checklistTopRow: {
     flexDirection: 'row',

@@ -6,7 +6,7 @@ export const translations = {
     select_language: 'Select Preferred Language',
     choose_language_desc: 'Choose your language to continue with Officer App',
     continue: 'Continue',
-    
+
     // Login
     login_title: 'VIGILO-O',
     login_subtitle: 'Officer Sign In',
@@ -80,8 +80,8 @@ export const translations = {
     generating_pdf: 'Generating PDF Report...',
     pdf_downloaded_success: 'PDF Report Ready',
     pdf_generate_failed: 'Failed to generate PDF report',
-    officer_active_helper: 'Officer Started • Tap to manage status',
-    officer_inactive_helper: 'Officer Stopped • Tap to Start',
+    officer_active_helper: 'Tap to manage status',
+    officer_inactive_helper: 'Tap to Start',
     report_preview: 'Report Preview',
     pdf_shared_successfully: 'PDF report generated and ready to view/share.',
 
@@ -185,7 +185,7 @@ export const translations = {
     photo_saved_desc: 'Profile photo has been updated and saved!',
     camera_perm_req: 'Camera Permission Required',
     camera_perm_desc: 'Camera permission is required to capture profile photo.',
-    
+
     // Additional Screen UI Labels
     user_label: 'User',
     local_time: 'LOCAL TIME',
@@ -503,6 +503,26 @@ export const translations = {
     failed_checkout_previous: 'Failed to check out of previous visit.',
     failed_complete_checkout: 'Failed to complete check out.',
     pdf_report_title: 'PDF Report',
+    // Flow & Navigation Guidance
+    flow_guide_title: 'Guide',
+    flow_next_step_title: 'Next Step',
+    flow_dash_upload_photo: '1. Open Settings and upload your profile photo.\n2. Come back to start your duty session.',
+    flow_dash_start_session: '1. Tap "START" above.\n2. Verify your selfie & GPS to begin duty.',
+    flow_dash_active_planned: '1. Open "Planned Visits" to check in at a site.\n2. Or start a "Tour" / "Clients" visit.',
+    flow_dash_active_ready: '1. Tap "Clients" or "New Client" to start a visit.\n2. Or tap "Tours" / "Completed Visits".',
+    flow_create_visits_sub: 'Start or schedule a client visit',
+    flow_visits_sub: 'Manage visits, reports & patrolling tours',
+    flow_attendance_start: '1. Align your face in the frame.\n2. Tap Start Session to verify selfie & GPS.',
+    flow_attendance_stop: '1. Align your face in the frame.\n2. Tap Stop Session to record check-out.',
+    flow_visits_pending: '1. Tap Check In at the site.\n2. Fill Report (Day, Night, General, or Tour).\n3. Tap Check Out before leaving.',
+    flow_visits_completed: '1. Tap any report to view full answers & photos.\n2. Use Download PDF to save or share.',
+    flow_select_visit_type: '1. Select the visit report type below.\n2. Submit the form to complete this visit.',
+    flow_tour_select: '1. Tap "Start Tour" or "Resume Tour".\n2. Verify each checkpoint and submit checklists.',
+    flow_tour_execute_active: '1. Tap "Scan Checkpoint QR" or "Verify GPS".\n2. Answer all questions and submit.\n3. Tap "Finish" when all checkpoints are done.',
+    flow_tour_execute_done: '1. All checkpoints completed.\n2. Tap "Finish" at the top right to complete tour.',
+    flow_scan_site_qr: '1. Select target site above.\n2. Scan the site QR code to open checklist.',
+    flow_guard_sites: '1. Tap any site below.\n2. Mark or review guard attendance.',
+    flow_sites_tab: '1. Tap a client to view sites.\n2. Tap a site to scan QR & open checklist.',
   },
 
   hi: {
@@ -510,7 +530,7 @@ export const translations = {
     select_language: 'अपनी पसंदीदा भाषा चुनें',
     choose_language_desc: 'ऑफिसर ऐप जारी रखने के लिए अपनी भाषा चुनें',
     continue: 'आगे बढ़ें',
-    
+
     // Login
     login_title: 'VIGILO-O',
     login_subtitle: 'ऑफिसर साइन इन',
@@ -584,8 +604,8 @@ export const translations = {
     generating_pdf: 'पीडीएफ रिपोर्ट तैयार हो रही है...',
     pdf_downloaded_success: 'पीडीएफ रिपोर्ट तैयार है',
     pdf_generate_failed: 'पीडीएफ रिपोर्ट तैयार करने में विफल',
-    officer_active_helper: 'अधिकारी शुरू • स्थिति प्रबंधित करने के लिए टैप करें',
-    officer_inactive_helper: 'अधिकारी बंद • शुरू करने के लिए टैप करें',
+    officer_active_helper: 'स्थिति प्रबंधित करने के लिए टैप करें',
+    officer_inactive_helper: 'शुरू करने के लिए टैप करें',
     report_preview: 'रिपोर्ट पूर्वावलोकन',
     pdf_shared_successfully: 'पीडीएफ रिपोर्ट तैयार है और साझा करने के लिए उपलब्ध है।',
 
@@ -1008,6 +1028,26 @@ export const translations = {
     failed_checkout_previous: 'पिछली विजिट से चेक आउट करने में विफल।',
     failed_complete_checkout: 'चेक आउट पूरा करने में विफल।',
     pdf_report_title: 'पीडीएफ रिपोर्ट',
+    // Flow & Navigation Guidance
+    flow_guide_title: 'मार्गदर्शक',
+    flow_next_step_title: 'अगला कदम',
+    flow_dash_upload_photo: '1. Settings खोलें और प्रोफ़ाइल फ़ोटो अपलोड करें।\n2. ड्यूटी शुरू करने के लिए वापस आएँ।',
+    flow_dash_start_session: '1. ऊपर "START" पर टैप करें।\n2. ड्यूटी शुरू करने के लिए सेल्फ़ी और GPS सत्यापित करें।',
+    flow_dash_active_planned: '1. साइट पर चेक-इन करने के लिए "Planned Visits" खोलें।\n2. या "Tours" / "Clients" विज़िट शुरू करें।',
+    flow_dash_active_ready: '1. विज़िट के लिए "Clients" या "New Client" चुनें।\n2. या "Tours" / "Completed Visits" खोलें।',
+    flow_create_visits_sub: 'क्लाइंट विज़िट शुरू या शेड्यूल करें',
+    flow_visits_sub: 'विज़िट, रिपोर्ट और पेट्रोलिंग टूर देखें',
+    flow_attendance_start: '1. फ़्रेम में अपना चेहरा रखें।\n2. सेल्फ़ी और GPS जाँच के लिए Start Session दबाएँ।',
+    flow_attendance_stop: '1. फ़्रेम में अपना चेहरा रखें।\n2. चेक-आउट दर्ज करने के लिए Stop Session दबाएँ।',
+    flow_visits_pending: '1. साइट पर Check In करें।\n2. रिपोर्ट भरें (Day, Night, General या Tour)।\n3. निकलने से पहले Check Out करें।',
+    flow_visits_completed: '1. उत्तर व फ़ोटो देखने के लिए रिपोर्ट पर टैप करें।\n2. सेव या शेयर करने के लिए Download PDF दबाएँ।',
+    flow_select_visit_type: '1. नीचे विज़िट रिपोर्ट का प्रकार चुनें।\n2. विज़िट पूरी करने के लिए फ़ॉर्म सबमिट करें।',
+    flow_tour_select: '1. "Start Tour" या "Resume Tour" दबाएँ।\n2. चेकपॉइंट सत्यापित करें और चेकलिस्ट सबमिट करें।',
+    flow_tour_execute_active: '1. "Scan Checkpoint QR" या "Verify GPS" दबाएँ।\n2. सभी प्रश्न भरें और सबमिट करें।\n3. सभी पूरे होने पर "Finish" दबाएँ।',
+    flow_tour_execute_done: '1. सभी चेकपॉइंट पूरे हो गए हैं।\n2. टूर पूरा करने के लिए ऊपर दाईं ओर "Finish" दबाएँ।',
+    flow_scan_site_qr: '1. ऊपर साइट चुनें।\n2. चेकलिस्ट खोलने के लिए साइट का QR कोड स्कैन करें।',
+    flow_guard_sites: '1. नीचे किसी भी साइट पर टैप करें।\n2. गार्ड की उपस्थिति दर्ज करें या देखें।',
+    flow_sites_tab: '1. साइटें देखने के लिए क्लाइंट पर टैप करें।\n2. QR स्कैन करने के लिए साइट पर टैप करें।',
   },
 
   mr: {
@@ -1015,7 +1055,7 @@ export const translations = {
     select_language: 'आपली आवडती भाषा निवडा',
     choose_language_desc: 'ऑफिसर ॲप वापरण्यासाठी भाषा निवडा',
     continue: 'पुढे जा',
-    
+
     // Login
     login_title: 'VIGILO-O',
     login_subtitle: 'ऑफिसर साइन इन',
@@ -1089,8 +1129,8 @@ export const translations = {
     generating_pdf: 'पीडीएफ अहवाल तयार होत आहे...',
     pdf_downloaded_success: 'पीडीएफ अहवाल तयार आहे',
     pdf_generate_failed: 'पीडीएफ अहवाल तयार करण्यात अयशस्वी',
-    officer_active_helper: 'अधिकारी सुरू • स्थिती व्यवस्थापित करण्यासाठी टॅप करा',
-    officer_inactive_helper: 'अधिकारी थांबवले • सुरू करण्यासाठी टॅप करा',
+    officer_active_helper: 'स्थिती व्यवस्थापित करण्यासाठी टॅप करा',
+    officer_inactive_helper: 'सुरू करण्यासाठी टॅप करा',
     report_preview: 'अहवाल पूर्वावलोकन',
     pdf_shared_successfully: 'पीडीएफ अहवाल यशस्वीरित्या तयार झाला आहे.',
 
@@ -1513,5 +1553,25 @@ export const translations = {
     failed_checkout_previous: 'मागील भेटीतून चेक आउट करण्यास अपयश आले.',
     failed_complete_checkout: 'चेक आउट पूर्ण करण्यात अपयश आले.',
     pdf_report_title: 'पीडीएफ अहवाल',
+    // Flow & Navigation Guidance
+    flow_guide_title: 'मार्गदर्शक',
+    flow_next_step_title: 'पुढील पायरी',
+    flow_dash_upload_photo: '1. Settings उघडून प्रोफाइल फोटो अपलोड करा.\n2. ड्युटी सुरू करण्यासाठी परत या.',
+    flow_dash_start_session: '1. वर "START" वर टॅप करा.\n2. ड्युटी सुरू करण्यासाठी सेल्फी व GPS पडताळा.',
+    flow_dash_active_planned: '1. साइटवर चेक-इन करण्यासाठी "Planned Visits" उघडा.\n2. किंवा "Tours" / "Clients" भेट सुरू करा.',
+    flow_dash_active_ready: '1. भेटीसाठी "Clients" किंवा "New Client" निवडा.\n2. किंवा "Tours" / "Completed Visits" उघडा.',
+    flow_create_visits_sub: 'क्लायंट भेट सुरू किंवा शेड्यूल करा',
+    flow_visits_sub: 'भेटी, अहवाल आणि पेट्रोलिंग टूर पहा',
+    flow_attendance_start: '1. फ्रेममध्ये चेहरा ठेवा.\n2. सेल्फी व GPS साठी Start Session दाबा.',
+    flow_attendance_stop: '1. फ्रेममध्ये चेहरा ठेवा.\n2. चेक-आउट नोंदवण्यासाठी Stop Session दाबा.',
+    flow_visits_pending: '1. साइटवर Check In करा.\n2. अहवाल भरा (Day, Night, General किंवा Tour).\n3. निघण्यापूर्वी Check Out करा.',
+    flow_visits_completed: '1. उत्तरे व फोटो पाहण्यासाठी अहवालावर टॅप करा.\n2. सेव्ह किंवा शेअर करण्यासाठी Download PDF वापरा.',
+    flow_select_visit_type: '1. खालील भेट अहवाल प्रकार निवडा.\n2. भेट पूर्ण करण्यासाठी फॉर्म सबमिट करा.',
+    flow_tour_select: '1. "Start Tour" किंवा "Resume Tour" दाबा.\n2. चेकपॉइंट्स पडताळा आणि चेकलिस्ट सबमिट करा.',
+    flow_tour_execute_active: '1. "Scan Checkpoint QR" किंवा "Verify GPS" दाबा.\n2. सर्व प्रश्न भरा आणि सबमिट करा.\n3. सर्व पूर्ण झाल्यावर "Finish" दाबा.',
+    flow_tour_execute_done: '1. सर्व चेकपॉइंट्स पूर्ण झाले.\n2. टूर पूर्ण करण्यासाठी वर उजवीकडे "Finish" दाबा.',
+    flow_scan_site_qr: '1. वर साइट निवडा.\n2. चेकलिस्टसाठी साइटचा QR कोड स्कॅन करा.',
+    flow_guard_sites: '1. खालील कोणत्याही साइटवर टॅप करा.\n2. रक्षक हजेरी नोंदवा किंवा पहा.',
+    flow_sites_tab: '1. साइट्स पाहण्यासाठी क्लायंटवर टॅप करा.\n2. QR स्कॅन करण्यासाठी साइटवर टॅप करा.',
   },
 };
