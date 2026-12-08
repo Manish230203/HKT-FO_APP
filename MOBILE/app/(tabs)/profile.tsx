@@ -335,16 +335,11 @@ const getStyles = (colors: any, isDark: boolean) => StyleSheet.create({
     marginTop: 4,
   },
   subDetailPill: {
-    backgroundColor: isDark ? '#1E293B' : colors.surfaceSecondary,
-    borderRadius: 14,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    marginTop: 10,
+    paddingVertical: 8,
+    marginTop: 8,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: colors.border,
   },
   pillLabel: {
     fontSize: 11,
@@ -356,6 +351,9 @@ const getStyles = (colors: any, isDark: boolean) => StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     color: colors.text,
+    textAlign: 'right',
+    flexShrink: 1,
+    marginLeft: 16,
   },
 
   /* SIGN OUT BUTTON */

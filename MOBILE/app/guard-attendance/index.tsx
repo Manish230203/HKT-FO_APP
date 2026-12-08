@@ -112,7 +112,7 @@ export default function AssignedSitesScreen() {
         </TouchableOpacity>
 
         <View style={styles.headerCenter}>
-          <Text style={[styles.headerTitle, { color: colors.text }]}>Assigned Sites</Text>
+          <Text style={[styles.headerTitle, { color: colors.text }]}>{t('assigned_sites')}</Text>
           <View style={styles.officerBadgeRow}>
             <Shield color="#00D2FF" size={12} />
             <Text style={styles.officerCodeText}>{officerCode}</Text>
@@ -134,7 +134,7 @@ export default function AssignedSitesScreen() {
           <Search color={colors.textSecondary} size={18} style={styles.searchIcon} />
           <TextInput
             style={[styles.searchInput, { color: colors.text }]}
-            placeholder="Search assigned sites by name or code..."
+            placeholder={t('search_assigned_sites_placeholder')}
             placeholderTextColor={colors.placeholder}
             value={searchQuery}
             onChangeText={setSearchQuery}
@@ -146,12 +146,12 @@ export default function AssignedSitesScreen() {
         <View style={[styles.summaryBanner, { backgroundColor: isDark ? '#0F1A36' : '#EFF6FF', borderColor: isDark ? 'rgba(59, 130, 246, 0.45)' : '#BFDBFE' }]}>
           <View style={styles.summaryBannerLeft}>
             <Text style={[styles.summaryCountText, { color: colors.text }]}>{summary.total_sites}</Text>
-            <Text style={[styles.summarySubText, { color: colors.textSecondary }]}>Assigned Sites Active</Text>
+            <Text style={[styles.summarySubText, { color: colors.textSecondary }]}>{t('assigned_sites_active')}</Text>
           </View>
           <View style={[styles.summaryBannerDivider, { backgroundColor: colors.border }]} />
           <View style={styles.summaryBannerRight}>
             <Text style={[styles.summaryDutyText, { color: colors.text }]}>
-              {summary.total_live_present ?? summary.total_present} / {summary.total_required} Live Present
+              {summary.total_live_present ?? summary.total_present} / {summary.total_required} {t('live_present')}
             </Text>
             <Text style={[styles.summaryDutySubText, { color: isDark ? '#60A5FA' : '#2563EB' }]}>
               Deployed: {summary.total_deployed ?? summary.total_present} • ({summary.overall_percentage}% Present)
@@ -169,12 +169,12 @@ export default function AssignedSitesScreen() {
         {loading ? (
           <View style={styles.loadingContainer}>
             <ActivityIndicator size="large" color="#00D2FF" />
-            <Text style={[styles.loadingText, { color: colors.textSecondary }]}>Loading assigned sites...</Text>
+            <Text style={[styles.loadingText, { color: colors.textSecondary }]}>{t('loading_assigned_sites')}</Text>
           </View>
         ) : filteredSites.length === 0 ? (
           <View style={styles.emptyContainer}>
             <Building2 color={colors.textSecondary} size={48} />
-            <Text style={[styles.emptyTitle, { color: colors.text }]}>No Assigned Sites Found</Text>
+            <Text style={[styles.emptyTitle, { color: colors.text }]}>{t('no_assigned_sites_found')}</Text>
             <Text style={[styles.emptyDesc, { color: colors.textSecondary }]}>
               {searchQuery ? 'No assigned sites match your search.' : 'No sites are currently assigned to your employee code in the database.'}
             </Text>

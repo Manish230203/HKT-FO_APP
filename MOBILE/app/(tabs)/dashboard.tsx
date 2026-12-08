@@ -102,12 +102,12 @@ export default function DashboardScreen() {
 
   const showProfilePhotoRequiredWarning = (actionDesc: string = 'starting your session') => {
     Alert.alert(
-      t('profile_photo_required_title') || 'Profile Photo Required',
-      t('profile_photo_required_desc') || `Profile photo is not uploaded. You must upload your profile photo first before ${actionDesc}.`,
+      t('profile_photo_required_title'),
+      t('profile_photo_required_desc'),
       [
-        { text: t('cancel') || 'Cancel', style: 'cancel' },
+        { text: t('cancel'), style: 'cancel' },
         {
-          text: t('upload_photo') || 'Upload Photo',
+          text: t('upload_photo'),
           onPress: () => router.push({ pathname: '/settings', params: { autoUpload: 'true' } }),
         },
       ],
@@ -115,7 +115,7 @@ export default function DashboardScreen() {
     );
   };
 
-  const checkDutyAccess = (actionName: string = 'access this feature'): boolean => {
+  const checkDutyAccess = (actionName: string = 'creating a visit'): boolean => {
     if (!hasProfilePhoto) {
       showProfilePhotoRequiredWarning(actionName);
       return false;
@@ -123,11 +123,11 @@ export default function DashboardScreen() {
 
     if (!isCheckedIn) {
       Alert.alert(
-        'Session Stopped',
-        `You are currently STOPPED. Please start your session before ${actionName}.`,
+        t('duty_session_inactive_title'),
+        t('session_stopped_action_msg', { action: t(actionName) }),
         [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Start', onPress: () => handleDutyCardPress() }
+          { text: t('cancel'), style: 'cancel' },
+          { text: t('start'), onPress: () => handleDutyCardPress() }
         ]
       );
       return false;
@@ -282,7 +282,7 @@ export default function DashboardScreen() {
         const empOidVal = user?.empOid || user?.id || user?.employee_id || 7558;
         const res = await checkExistingClientSite(customClientName, customSiteName, empOidVal);
         if (res && res.exists) {
-          setExistingWarning(res.message || t('existing_client_site_notice'));
+          setExistingWarning(t('existing_client_site_notice'));
         } else {
           setExistingWarning(null);
         }
@@ -371,6 +371,7 @@ export default function DashboardScreen() {
     const todayStr = today.toISOString().split('T')[0];
 
     if (type === 'SINGLE') {
+      setNewVisitFrequency('1');
       setNewVisitDate(todayStr);
       setNewStartDate(todayStr);
       setNewEndDate(todayStr);
@@ -449,7 +450,7 @@ export default function DashboardScreen() {
         createdBy: empOidVal,
         created_by: empOidVal,
         employee_oid: empOidVal,
-        visitFrequency: parseInt(newVisitFrequency, 10) || 1,
+        visitFrequency: newPlanningType === 'SINGLE' ? 1 : (parseInt(newVisitFrequency, 10) || 1),
       };
 
       if (isOtherClient) {
@@ -1382,8 +1383,8 @@ export default function DashboardScreen() {
 
                       <Text style={{ fontSize: 10, color: colors.placeholder, marginTop: -2, marginBottom: 8 }}>
                         {customLatitude && customLongitude
-                          ? '✓ Geofence enabled: Officers must be within 100m to check in.'
-                          : 'Leave coordinates blank to allow checking in without distance restrictions.'}
+                          ? t('geofence_enabled_hint')
+                          : t('leave_coords_blank_hint')}
                       </Text>
                     </>
                   )}
@@ -1411,10 +1412,23 @@ export default function DashboardScreen() {
                     <View style={{ flex: 1 }}>
                       <Text style={[styles.tabFieldLabel, { color: colors.textSecondary }]}>{t('visit_frequency')}</Text>
                       <TextInput
-                        style={[styles.tabTextInput, { backgroundColor: colors.surfaceSecondary, borderColor: colors.border, color: colors.text }]}
+                        style={[
+                          styles.tabTextInput,
+                          {
+                            backgroundColor: colors.surfaceSecondary,
+                            borderColor: colors.border,
+                            color: colors.text,
+                            opacity: newPlanningType === 'SINGLE' ? 0.6 : 1,
+                          },
+                        ]}
                         keyboardType="numeric"
-                        value={newVisitFrequency}
-                        onChangeText={setNewVisitFrequency}
+                        editable={newPlanningType !== 'SINGLE'}
+                        value={newPlanningType === 'SINGLE' ? '1' : newVisitFrequency}
+                        onChangeText={(val) => {
+                          if (newPlanningType !== 'SINGLE') {
+                            setNewVisitFrequency(val);
+                          }
+                        }}
                         placeholder="1"
                         placeholderTextColor={colors.placeholder}
                       />
@@ -1484,7 +1498,7 @@ export default function DashboardScreen() {
                     style={{ marginTop: 14, backgroundColor: '#3B82F6', borderRadius: 8, paddingHorizontal: 24, paddingVertical: 10 }}
                     onPress={() => setActiveDatePicker(null)}
                   >
-                    <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Done</Text>
+                    <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>{t('done')}</Text>
                   </TouchableOpacity>
                 </View>
               </View>

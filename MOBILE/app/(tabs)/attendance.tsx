@@ -945,7 +945,7 @@ export default function AttendanceScreen() {
                       Filtered by date: <Text style={{ color: '#3B82F6', fontWeight: '800' }}>{selectedDate}</Text>
                     </Text>
                     <TouchableOpacity onPress={() => setSelectedDate(null)}>
-                      <Text style={styles.clearFilterText}>Clear Filter</Text>
+                      <Text style={styles.clearFilterText}>{t('clear_filter')}</Text>
                     </TouchableOpacity>
                   </View>
                 )}
@@ -956,7 +956,7 @@ export default function AttendanceScreen() {
             {missedLogs.length === 0 ? (
               <View style={styles.emptyLogBox}>
                 <CheckCircle2 color="#10B981" size={32} />
-                <Text style={styles.emptyLogText}>No pending missed punches found.</Text>
+                <Text style={styles.emptyLogText}>{t('no_pending_missed_punches')}</Text>
               </View>
             ) : (
               missedLogs.map((log) => (
@@ -966,17 +966,17 @@ export default function AttendanceScreen() {
                       <Text style={styles.missedDateTitle}>{log.dayTitle || log.date}</Text>
                       <View style={styles.onTimeStatusRow}>
                         <View style={styles.redDotSmall} />
-                        <Text style={styles.onTimeText}>Missed Punch Out</Text>
+                        <Text style={styles.onTimeText}>{t('missed_punch_out')}</Text>
                       </View>
                     </View>
 
                     <View style={{ alignItems: 'center', paddingHorizontal: 12 }}>
-                      <Text style={styles.fieldSubLabel}>CLOCK IN</Text>
+                      <Text style={styles.fieldSubLabel}>{t('clock_in_caps')}</Text>
                       <Text style={[styles.timeValText, { color: '#3B82F6' }]}>{log.punchInTime}</Text>
                     </View>
 
                     <View style={{ alignItems: 'flex-end' }}>
-                      <Text style={styles.fieldSubLabel}>CLOCK OUT</Text>
+                      <Text style={styles.fieldSubLabel}>{t('clock_out_caps')}</Text>
                       <Text style={[styles.timeValText, { color: '#EF4444' }]}>N/A</Text>
                     </View>
                   </View>

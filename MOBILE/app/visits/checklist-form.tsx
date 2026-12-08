@@ -33,6 +33,7 @@ import { getSiteChecklist, submitSiteChecklist } from '../../services/visitServi
 import { clearActiveCheckIn } from '../../services/db';
 import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { PhotoSourceModal } from '../../components/ui/PhotoSourceModal';
 import { StatusBar } from 'react-native';
 
 interface QuestionItem {
@@ -137,69 +138,69 @@ export default function ChecklistFormScreen() {
     }));
   };
 
+  const [photoTargetQId, setPhotoTargetQId] = useState<string | null>(null);
+
   const handlePickPhoto = async (qId: string) => {
+    setPhotoTargetQId(qId);
+  };
+
+  const handlePickFromCamera = async (allowCrop: boolean) => {
+    if (!photoTargetQId) return;
+    const qId = photoTargetQId;
     try {
-      Alert.alert(
-        t('question_photo'),
-        t('attach_photo_desc'),
-        [
-          {
-            text: t('camera_option'),
-            onPress: async () => {
-              const perm = await ImagePicker.requestCameraPermissionsAsync();
-              if (!perm.granted) {
-                Alert.alert(t('permission_denied'), t('camera_permission_required'));
-                return;
-              }
-              const result = await ImagePicker.launchCameraAsync({
-                mediaTypes: ['images'],
-                allowsEditing: true,
-                quality: 0.6,
-                base64: true,
-              });
-              if (!result.canceled && result.assets && result.assets[0]) {
-                const asset = result.assets[0];
-                setAnswers((prev) => ({
-                  ...prev,
-                  [qId]: {
-                    ...prev[qId],
-                    photoUri: asset.uri,
-                    photoBase64: asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : null,
-                  },
-                }));
-              }
-            },
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert(t('permission_denied'), t('camera_permission_required'));
+        return;
+      }
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['images'],
+        allowsEditing: allowCrop,
+        quality: 0.6,
+        base64: true,
+      });
+      if (!result.canceled && result.assets && result.assets[0]) {
+        const asset = result.assets[0];
+        setAnswers((prev) => ({
+          ...prev,
+          [qId]: {
+            ...prev[qId],
+            photoUri: asset.uri,
+            photoBase64: asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : null,
           },
-          {
-            text: t('gallery_option'),
-            onPress: async () => {
-              const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-              if (!perm.granted) {
-                Alert.alert(t('permission_denied'), t('gallery_permission_required'));
-                return;
-              }
-              const result = await ImagePicker.launchImageLibraryAsync({
-                mediaTypes: ['images'],
-                allowsEditing: true,
-                quality: 0.6,
-                base64: true,
-              });
-              if (!result.canceled && result.assets && result.assets[0]) {
-                const asset = result.assets[0];
-                setAnswers((prev) => ({
-                  ...prev,
-                  [qId]: {
-                    ...prev[qId],
-                    photoUri: asset.uri,
-                    photoBase64: asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : null,
-                  },
-                }));
-              }
-            },
+        }));
+      }
+    } catch (e) {
+      console.error('Error attaching photo:', e);
+    }
+  };
+
+  const handlePickFromGallery = async (allowCrop: boolean) => {
+    if (!photoTargetQId) return;
+    const qId = photoTargetQId;
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert(t('permission_denied'), t('gallery_permission_required'));
+        return;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: allowCrop,
+        quality: 0.6,
+        base64: true,
+      });
+      if (!result.canceled && result.assets && result.assets[0]) {
+        const asset = result.assets[0];
+        setAnswers((prev) => ({
+          ...prev,
+          [qId]: {
+            ...prev[qId],
+            photoUri: asset.uri,
+            photoBase64: asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : null,
           },
-          { text: 'Cancel', style: 'cancel' },
-        ]
-      );
+        }));
+      }
     } catch (e) {
       console.error('Error attaching photo:', e);
     }
@@ -263,10 +264,10 @@ export default function ChecklistFormScreen() {
 
       Alert.alert(
         t('checklist_submitted_success'),
-        res?.message || `Site inspection checklist for ${siteName} has been successfully recorded.`,
+        res?.message || t('checklist_recorded_msg', { site: siteName }),
         [
           {
-            text: t('completed_visits') || 'View Completed Report',
+            text: t('view_completed_report'),
             onPress: () => {
               router.replace('/visits?tab=completed');
             },
@@ -275,7 +276,7 @@ export default function ChecklistFormScreen() {
       );
     } catch (e: any) {
       console.error('Submit checklist error:', e);
-      Alert.alert(t('failed_assign_visit'), e?.message || 'Failed to submit checklist. Please check connection and try again.');
+      Alert.alert(t('failed_assign_visit'), e?.message || t('failed_submit_checklist_conn'));
     } finally {
       setSubmitting(false);
     }
@@ -329,11 +330,11 @@ export default function ChecklistFormScreen() {
           {loading ? (
             <View style={styles.loadingBox}>
               <ActivityIndicator size="large" color="#3B82F6" />
-              <Text style={styles.loadingText}>Loading assigned questions...</Text>
+              <Text style={styles.loadingText}>{t('loading_assigned_questions')}</Text>
             </View>
           ) : (
             <>
-              <Text style={styles.sectionHeaderTitle}>INSPECTION QUESTIONS</Text>
+              <Text style={styles.sectionHeaderTitle}>{t('inspection_questions_caps')}</Text>
 
               {questions.map((q, idx) => {
                 const current = answers[String(q.id)] || {
@@ -355,12 +356,12 @@ export default function ChecklistFormScreen() {
                         <View style={styles.badgeRow}>
                           {q.is_critical && (
                             <View style={styles.criticalBadge}>
-                              <Text style={styles.criticalBadgeText}>CRITICAL</Text>
+                              <Text style={styles.criticalBadgeText}>{t('critical_caps')}</Text>
                             </View>
                           )}
                           {q.requires_photo && (
                             <View style={styles.photoBadge}>
-                              <Text style={styles.photoBadgeText}>PHOTO NEEDED</Text>
+                              <Text style={styles.photoBadgeText}>{t('photo_needed_caps')}</Text>
                             </View>
                           )}
                         </View>
@@ -501,6 +502,15 @@ export default function ChecklistFormScreen() {
           )}
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <PhotoSourceModal
+        visible={photoTargetQId !== null}
+        title={t('question_photo')}
+        subtitle={t('attach_photo_desc')}
+        onSelectCamera={handlePickFromCamera}
+        onSelectGallery={handlePickFromGallery}
+        onClose={() => setPhotoTargetQId(null)}
+      />
     </SafeAreaView>
   );
 }

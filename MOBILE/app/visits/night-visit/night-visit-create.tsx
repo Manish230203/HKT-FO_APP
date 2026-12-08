@@ -199,11 +199,11 @@ export default function CreateNightVisitReportScreen() {
 
   const handleAddQuestionPhoto = (qText: string) => {
     Alert.alert(
-      t('attach_photo') || 'Attach Question Photo',
-      'Choose an option:',
+      t('attach_photo'),
+      t('choose_an_option'),
       [
         {
-          text: t('camera_option') || 'Take Photo',
+          text: t('camera_option'),
           onPress: async () => {
             try {
               const perm = await ImagePicker.requestCameraPermissionsAsync();

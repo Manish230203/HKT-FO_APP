@@ -175,7 +175,7 @@ export default function PatrolTourProgressScreen() {
           t('baton_passed_success_msg', { checkpoint: targetCheckpoint.name, guard: selectedGuard.name }),
           [
             {
-              text: 'OK',
+              text: t('ok'),
               onPress: () => router.replace('/patrol'),
             },
           ]
@@ -194,14 +194,14 @@ export default function PatrolTourProgressScreen() {
   const handleCheckoutTour = () => {
     const isFull = completedCount === totalCount && totalCount > 0;
     Alert.alert(
-      'Check Out Patrolling',
+      t('check_out_patrolling_title'),
       isFull
-        ? `All ${totalCount} checkpoints have been completed! Check out now to finalize and submit the patrol tour report?`
-        : `You have completed ${completedCount} of ${totalCount} checkpoints.\n\nAre you sure you want to exit patrolling early and generate the inspection report for the covered checkpoints?`,
+        ? t('check_out_patrol_full_msg', { total: totalCount })
+        : t('check_out_patrol_partial_msg', { completed: completedCount, total: totalCount }),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: t('cancel'), style: 'cancel' },
         {
-          text: isFull ? 'Finalize & Check Out' : 'Check Out Now',
+          text: isFull ? t('finalize_and_check_out') : t('check_out_now_btn'),
           style: isFull ? 'default' : 'destructive',
           onPress: executeCheckoutTour,
         },
@@ -234,21 +234,25 @@ export default function PatrolTourProgressScreen() {
 
       if (res && res.success) {
         Alert.alert(
-          'Patrol Tour Checked Out',
-          `Tour session ended successfully!\n\nCovered: ${res.covered_count} of ${res.total_count} checkpoints.\nReport #${res.report_id || 'PTR'} has been generated.`,
+          t('patrol_tour_checked_out_title'),
+          t('patrol_tour_checked_out_msg', {
+            covered: res.covered_count,
+            total: res.total_count,
+            reportId: res.report_id || 'PTR',
+          }),
           [
             {
-              text: 'View Completed Visits',
+              text: t('view_completed_visits'),
               onPress: () => router.replace('/visits?tab=completed'),
             },
           ]
         );
       } else {
-        throw new Error(res?.message || 'Failed to check out tour');
+        throw new Error(res?.message || t('could_not_complete_checkout'));
       }
     } catch (e: any) {
       console.error('Checkout tour error:', e);
-      Alert.alert('Check-out Error', e?.response?.data?.detail || e?.message || 'Could not complete check-out.');
+      Alert.alert(t('check_out_error'), e?.response?.data?.detail || e?.message || t('could_not_complete_checkout'));
     } finally {
       setCheckingOut(false);
     }

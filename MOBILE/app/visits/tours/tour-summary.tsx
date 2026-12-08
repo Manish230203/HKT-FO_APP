@@ -336,11 +336,11 @@ export default function TourSummaryScreen() {
       }
 
       Alert.alert(
-        t('tour_completed_title') || 'Tour Completed! 🎉',
-        'Your site tour checklist and photos have been submitted successfully! View your generated report in Completed Visits.',
+        t('tour_completed_title'),
+        t('tour_summary_submitted_msg'),
         [
           {
-            text: t('completed_visits') || 'View Completed Report',
+            text: t('view_completed_report'),
             onPress: () => {
               if (router.canDismiss()) {
                 router.dismissAll();
@@ -352,7 +352,7 @@ export default function TourSummaryScreen() {
       );
     } catch (e: any) {
       console.error('Error during final tour completion:', e);
-      Alert.alert(t('error') || 'Error', e?.message || 'Failed to finalize tour inspection');
+      Alert.alert(t('error'), e?.message || t('failed_finalize_tour'));
     } finally {
       setSubmitting(false);
     }
@@ -433,7 +433,7 @@ export default function TourSummaryScreen() {
             <Text style={[styles.tourName, { color: '#3B82F6' }]}>{draft.tour_title}</Text>
             <View style={styles.statusBadgeLive}>
               <View style={styles.pulseDot} />
-              <Text style={styles.statusBadgeText}>READY TO SUBMIT</Text>
+              <Text style={styles.statusBadgeText}>{t('ready_to_submit_caps')}</Text>
             </View>
           </View>
         </View>
@@ -445,19 +445,19 @@ export default function TourSummaryScreen() {
             <Text style={[styles.metricVal, { color: textColor }]}>
               {completedCheckpoints}/{totalCheckpoints}
             </Text>
-            <Text style={[styles.metricLabel, { color: subTextColor }]}>Checkpoints Verified</Text>
+            <Text style={[styles.metricLabel, { color: subTextColor }]}>{t('checkpoints_verified_label')}</Text>
           </View>
 
           <View style={[styles.metricCard, { backgroundColor: cardBg, borderColor: cardBorder }]}>
             <ShieldCheck color="#22C55E" size={20} />
             <Text style={[styles.metricVal, { color: textColor }]}>{totalQuestionsAnswered}</Text>
-            <Text style={[styles.metricLabel, { color: subTextColor }]}>Questions Answered</Text>
+            <Text style={[styles.metricLabel, { color: subTextColor }]}>{t('questions_answered_label')}</Text>
           </View>
 
           <View style={[styles.metricCard, { backgroundColor: cardBg, borderColor: cardBorder }]}>
             <Camera color="#F59E0B" size={20} />
             <Text style={[styles.metricVal, { color: textColor }]}>{totalPhotosCaptured}</Text>
-            <Text style={[styles.metricLabel, { color: subTextColor }]}>Photos Attached</Text>
+            <Text style={[styles.metricLabel, { color: subTextColor }]}>{t('photos_attached_label')}</Text>
           </View>
 
           <View
@@ -481,7 +481,7 @@ export default function TourSummaryScreen() {
             >
               {criticalViolationsCount}
             </Text>
-            <Text style={[styles.metricLabel, { color: subTextColor }]}>Critical Violations</Text>
+            <Text style={[styles.metricLabel, { color: subTextColor }]}>{t('critical_violations_label')}</Text>
           </View>
         </View>
 
@@ -489,7 +489,7 @@ export default function TourSummaryScreen() {
         <View style={styles.sectionHeaderRow}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <Layers color="#3B82F6" size={18} />
-            <Text style={[styles.sectionHeadingTitle, { color: textColor }]}>Filled Inspection Details</Text>
+            <Text style={[styles.sectionHeadingTitle, { color: textColor }]}>{t('filled_inspection_details')}</Text>
           </View>
           <TouchableOpacity
             activeOpacity={0.7}
@@ -541,7 +541,7 @@ export default function TourSummaryScreen() {
                       {isDone && (
                         <View style={styles.verifiedMiniTag}>
                           <CheckCircle2 color="#22C55E" size={11} />
-                          <Text style={styles.verifiedMiniText}>Verified</Text>
+                          <Text style={styles.verifiedMiniText}>{t('verified_label')}</Text>
                         </View>
                       )}
                       <Text style={[styles.cpSubText, { color: subTextColor }]}>
@@ -549,7 +549,7 @@ export default function TourSummaryScreen() {
                       </Text>
                       {hasViolationInCp && (
                         <View style={styles.violationMiniTag}>
-                          <Text style={styles.violationMiniText}>Violation</Text>
+                          <Text style={styles.violationMiniText}>{t('violation_label')}</Text>
                         </View>
                       )}
                     </View>

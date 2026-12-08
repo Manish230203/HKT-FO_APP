@@ -119,6 +119,30 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
       (translations.en as any)[key] ||
       key;
 
+    // Dynamic backend error message pattern translation
+    if (text === key && typeof key === 'string') {
+      const mismatchQrMatch = key.match(
+        /You scanned the QR code for ['"]([^'"]+)['"],\s*but you selected ['"]([^'"]+)['"]/i
+      );
+      if (mismatchQrMatch) {
+        const scannedCp = mismatchQrMatch[1];
+        const selectedCp = mismatchQrMatch[2];
+        const tpl = (langObj as any).wrong_qr_selected_msg || (translations.en as any).wrong_qr_selected_msg;
+        if (tpl) {
+          text = tpl.replace(/\{scanned\}/g, scannedCp).replace(/\{selected\}/g, selectedCp);
+        }
+      } else {
+        const wrongQrMatch = key.match(/does not belong to checkpoint ['"]([^'"]+)['"]/i);
+        if (wrongQrMatch && (key.toLowerCase().includes('wrong qr') || key.toLowerCase().includes('does not belong to checkpoint'))) {
+          const cpName = wrongQrMatch[1];
+          const tpl = (langObj as any).wrong_qr_checkpoint_msg || (translations.en as any).wrong_qr_checkpoint_msg;
+          if (tpl) {
+            text = tpl.replace(/\{checkpoint\}/g, cpName);
+          }
+        }
+      }
+    }
+
     if (variables) {
       Object.entries(variables).forEach(([name, value]) => {
         text = text.replace(new RegExp(`\\{${name}\\}`, 'g'), value.toString());

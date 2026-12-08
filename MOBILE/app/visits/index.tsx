@@ -444,11 +444,11 @@ export default function VisitsScreen() {
     // 0. Enforce profile photo check
     if (!hasProfilePhoto) {
       Alert.alert(
-        'Profile Photo Required',
-        'Please upload your profile photo first in Settings before starting a site visit.',
+        t('profile_photo_required_title'),
+        t('site_visit_photo_msg'),
         [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Upload Photo', onPress: () => router.push({ pathname: '/settings', params: { autoUpload: 'true' } }) }
+          { text: t('cancel'), style: 'cancel' },
+          { text: t('upload_photo'), onPress: () => router.push({ pathname: '/settings', params: { autoUpload: 'true' } }) }
         ]
       );
       return;
@@ -457,11 +457,11 @@ export default function VisitsScreen() {
     // 1. Enforce active requirement
     if (!isOfficerActive) {
       Alert.alert(
-        'Session Stopped',
-        'Your session is currently stopped. You must first start your session in Attendance before checking in to this site.',
+        t('duty_session_inactive_title'),
+        t('visit_session_stopped_msg'),
         [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Start Session', onPress: () => router.push('/mark-attendance') }
+          { text: t('cancel'), style: 'cancel' },
+          { text: t('activate_session'), onPress: () => router.push('/mark-attendance') }
         ]
       );
       return;
@@ -502,11 +502,11 @@ export default function VisitsScreen() {
 
     if (!currentCoords) {
       Alert.alert(
-        'Location Required',
-        'Could not determine your GPS location. Please ensure location permissions and GPS are enabled.',
+        t('location_permission'),
+        t('gps_determine_failed_msg'),
         [
-          { text: 'Retry', onPress: fetchCurrentLocation },
-          { text: 'Cancel', style: 'cancel' }
+          { text: t('retry'), onPress: fetchCurrentLocation },
+          { text: t('cancel'), style: 'cancel' }
         ]
       );
       return;
@@ -555,30 +555,36 @@ export default function VisitsScreen() {
           if (isCustomVisit) {
             const sName = visitObj.siteName || visitObj.customSiteName || '';
             Alert.alert(
-              t('checked_in_success_title') || 'Checked-In Successfully',
-              `Check-In recorded at ${nowTime} for:\n${sName || t('new_client_visit') || 'New Client Visit'}.\n\nYour site visit session is now active. You can now fill the report or check out.`,
+              t('checked_in_success_title'),
+              t('checked_in_recorded_msg', {
+                time: nowTime,
+                site: sName || t('new_client_visit'),
+              }),
               [
                 {
-                  text: 'Fill Report',
+                  text: t('fill_report'),
                   onPress: () => handleSubmitReportNav(visitObj),
                 },
                 {
-                  text: 'Later',
+                  text: t('later'),
                   style: 'cancel',
                 },
               ]
             );
           } else {
             Alert.alert(
-              t('checked_in_success_title') || 'Checked-In Successfully',
-              `Check-In recorded at ${nowTime} for:\n${visitObj.siteName || visitObj.customSiteName || 'Site'}.\n\nYour site visit session is now active. You can now fill the report or check out.`,
+              t('checked_in_success_title'),
+              t('checked_in_recorded_msg', {
+                time: nowTime,
+                site: visitObj.siteName || visitObj.customSiteName || t('site'),
+              }),
               [
                 {
-                  text: 'Fill Report',
+                  text: t('fill_report'),
                   onPress: () => handleSubmitReportNav(visitObj),
                 },
                 {
-                  text: 'Later',
+                  text: t('later'),
                   style: 'cancel',
                 },
               ]
@@ -612,11 +618,15 @@ export default function VisitsScreen() {
         const distStr = dist >= 1000 ? `${parseFloat((dist / 1000).toFixed(1))}km` : `${Math.round(dist)} meters`;
         const radiusStr = allowedRadius >= 1000 ? `${parseFloat((allowedRadius / 1000).toFixed(1))}km` : `${allowedRadius} meters`;
         Alert.alert(
-          'Geofence Warning: Outside Site Radius',
-          `You are currently ${distStr} away from ${pv.siteName || pv.customSiteName || 'Site'}.\n\nPlease move within ${radiusStr} of the site to check in.`,
+          t('geofence_warning_title'),
+          t('geofence_warning_msg', {
+            distance: distStr,
+            site: pv.siteName || pv.customSiteName || t('site'),
+            radius: radiusStr,
+          }),
           [
-            { text: 'Refresh Location', onPress: fetchCurrentLocation },
-            { text: 'OK', style: 'cancel' }
+            { text: t('refresh_location'), onPress: fetchCurrentLocation },
+            { text: t('ok'), style: 'cancel' }
           ]
         );
         return;
@@ -628,21 +638,21 @@ export default function VisitsScreen() {
       if (isCustomVisit) {
         // Policy A: Explicit officer confirmation, capture GPS, flag for AM manual review
         Alert.alert(
-          'Location Coordinates Not Set',
-          `This custom planned visit for "${pv.siteName || pv.customSiteName || 'Custom Location'}" does not have registered GPS coordinates.\n\nYour current device GPS coordinates will be captured and submitted for Area Manager review.\n\nDo you want to proceed with check-in?`,
+          t('coords_not_set_title'),
+          t('coords_not_set_msg', { site: pv.siteName || pv.customSiteName || t('site') }),
           [
-            { text: 'Cancel', style: 'cancel' },
+            { text: t('cancel'), style: 'cancel' },
             {
-              text: 'Confirm & Check In',
+              text: t('confirm_and_check_in'),
               onPress: () => performActualCheckIn(pv, currentCoords),
             },
           ]
         );
       } else {
         Alert.alert(
-          'Site Coordinates Missing',
-          `Registered coordinates for ${pv.siteName || 'this site'} are not configured. Please contact the administrator.`,
-          [{ text: 'OK', style: 'cancel' }]
+          t('site_coords_missing_title'),
+          t('site_coords_missing_msg', { site: pv.siteName || t('site') }),
+          [{ text: t('ok'), style: 'cancel' }]
         );
       }
     }
@@ -653,12 +663,12 @@ export default function VisitsScreen() {
     if (ongoingTour) {
       const tourTitle = ongoingTour.tour_title || ongoingTour.title || 'Ongoing Tour';
       Alert.alert(
-        'Active Tour in Progress',
-        `Tour "${tourTitle}" is currently in progress and has not been ended or checked out.\n\nYou cannot check out from this visit session until you complete or check out from the ongoing tour.`,
+        t('active_tour_progress_title'),
+        t('active_tour_blocking_msg', { tour: tourTitle }),
         [
-          { text: 'Cancel', style: 'cancel' },
+          { text: t('cancel'), style: 'cancel' },
           {
-            text: 'Go to Ongoing Tour',
+            text: t('go_to_ongoing_tour'),
             onPress: () => {
               setEnforcerModal({ visible: false });
               router.push({
@@ -732,12 +742,12 @@ export default function VisitsScreen() {
     if (ongoingTour) {
       const tourTitle = ongoingTour.tour_title || ongoingTour.title || 'Ongoing Tour';
       Alert.alert(
-        'Active Tour in Progress',
-        `Tour "${tourTitle}" is currently in progress and has not been ended or checked out.\n\nYou cannot check out from this visit session until you complete or check out from the ongoing tour.`,
+        t('active_tour_progress_title'),
+        t('active_tour_blocking_msg', { tour: tourTitle }),
         [
-          { text: 'Cancel', style: 'cancel' },
+          { text: t('cancel'), style: 'cancel' },
           {
-            text: 'Go to Ongoing Tour',
+            text: t('go_to_ongoing_tour'),
             onPress: () => {
               router.push({
                 pathname: '/visits/tours/tour-execute',
@@ -763,15 +773,15 @@ export default function VisitsScreen() {
     const customVisitId = pv.customVisitId || pv.custom_visit_id || (isCustom ? pv.id : null);
 
     Alert.alert(
-      t('confirm_checkout_title') || 'Confirm Check-Out',
-      `Are you sure you want to check out from ${pv.siteName || pv.customSiteName || 'this site'}?\n\nThis will complete and end your visit session.`,
+      t('confirm_checkout_title'),
+      t('confirm_checkout_site_msg', { site: pv.siteName || pv.customSiteName || t('site') }),
       [
         {
-          text: t('cancel') || 'Cancel',
+          text: t('cancel'),
           style: 'cancel',
         },
         {
-          text: t('checkout') || 'Check-Out',
+          text: t('checkout'),
           style: 'destructive',
           onPress: async () => {
             const empOid = getEmpOid();
@@ -889,12 +899,12 @@ export default function VisitsScreen() {
     if (ongoingTour) {
       const tourTitle = ongoingTour.tour_title || ongoingTour.title || 'Ongoing Tour';
       Alert.alert(
-        'Active Tour in Progress',
-        `Tour "${tourTitle}" is currently in progress and has not been ended or checked out.\n\nYou cannot check out from this visit session until you complete or check out from the ongoing tour.`,
+        t('active_tour_progress_title'),
+        t('active_tour_blocking_msg', { tour: tourTitle }),
         [
-          { text: 'Cancel', style: 'cancel' },
+          { text: t('cancel'), style: 'cancel' },
           {
-            text: 'Go to Ongoing Tour',
+            text: t('go_to_ongoing_tour'),
             onPress: () => {
               router.push({
                 pathname: '/visits/tours/tour-execute',
@@ -927,15 +937,15 @@ export default function VisitsScreen() {
       await handleCheckOutVisit(matchingPv);
     } else {
       Alert.alert(
-        t('confirm_checkout_title') || 'Confirm Check-Out',
-        `Are you sure you want to check out from ${activeBackendSession.site_name || 'this site'}?\n\nThis will complete and end your visit session.`,
+        t('confirm_checkout_title'),
+        t('confirm_checkout_site_msg', { site: activeBackendSession.site_name || t('site') }),
         [
           {
-            text: t('cancel') || 'Cancel',
+            text: t('cancel'),
             style: 'cancel',
           },
           {
-            text: t('checkout') || 'Check-Out',
+            text: t('checkout'),
             style: 'destructive',
             onPress: async () => {
               try {
@@ -1357,11 +1367,11 @@ export default function VisitsScreen() {
                 onPress={() => {
                   if (!hasProfilePhoto) {
                     Alert.alert(
-                      'Profile Photo Required',
-                      'Please upload your profile photo first in Settings before starting your session.',
+                      t('profile_photo_required_title'),
+                      t('start_session_photo_msg'),
                       [
-                        { text: 'Cancel', style: 'cancel' },
-                        { text: 'Upload Photo', onPress: () => router.push({ pathname: '/settings', params: { autoUpload: 'true' } }) },
+                        { text: t('cancel'), style: 'cancel' },
+                        { text: t('upload_photo'), onPress: () => router.push({ pathname: '/settings', params: { autoUpload: 'true' } }) },
                       ]
                     );
                     return;
@@ -1606,21 +1616,21 @@ export default function VisitsScreen() {
                           onPress={() => {
                             if (!hasProfilePhoto) {
                               Alert.alert(
-                                'Profile Photo Required',
-                                'Please upload your profile photo first in Settings before starting your session.',
+                                t('profile_photo_required_title'),
+                                t('start_session_photo_msg'),
                                 [
-                                  { text: 'Cancel', style: 'cancel' },
-                                  { text: 'Upload Photo', onPress: () => router.push({ pathname: '/settings', params: { autoUpload: 'true' } }) },
+                                  { text: t('cancel'), style: 'cancel' },
+                                  { text: t('upload_photo'), onPress: () => router.push({ pathname: '/settings', params: { autoUpload: 'true' } }) },
                                 ]
                               );
                               return;
                             }
                             Alert.alert(
-                              'Session Stopped',
-                              'Your session is currently stopped. You must first start your session in Attendance before checking in to this site.',
+                              t('duty_session_inactive_title'),
+                              t('visit_session_stopped_msg'),
                               [
-                                { text: 'Cancel', style: 'cancel' },
-                                { text: 'Start Session', onPress: () => router.push('/mark-attendance') },
+                                { text: t('cancel'), style: 'cancel' },
+                                { text: t('activate_session'), onPress: () => router.push('/mark-attendance') },
                               ]
                             );
                           }}
@@ -1670,7 +1680,7 @@ export default function VisitsScreen() {
                 style={[styles.rangePillBtn, completedFilter === 'week' && styles.rangePillActive]}
               >
                 <Text style={[styles.rangePillText, completedFilter === 'week' && styles.rangePillTextActive]}>
-                  Current Week
+                  {t('current_week')}
                 </Text>
               </TouchableOpacity>
 
@@ -1684,7 +1694,7 @@ export default function VisitsScreen() {
                 style={[styles.rangePillBtn, completedFilter === 'month' && styles.rangePillActive]}
               >
                 <Text style={[styles.rangePillText, completedFilter === 'month' && styles.rangePillTextActive]}>
-                  Current Month
+                  {t('current_month')}
                 </Text>
               </TouchableOpacity>
 
@@ -1698,7 +1708,7 @@ export default function VisitsScreen() {
                 style={[styles.rangePillBtn, completedFilter === 'custom' && styles.rangePillActive]}
               >
                 <Text style={[styles.rangePillText, completedFilter === 'custom' && styles.rangePillTextActive]}>
-                  Custom Range
+                  {t('custom_range_label')}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -1792,27 +1802,27 @@ export default function VisitsScreen() {
                   <CalendarDays color="#3B82F6" size={16} style={{ marginRight: 6 }} />
                   <Text style={[styles.dateFilterTitle, { color: colors.text }]}>
                     {completedFilter === 'week'
-                      ? 'Current Week'
+                      ? t('current_week')
                       : completedFilter === 'month'
-                      ? `Current Month (${daysInViewMonth.monthName})`
+                      ? `${t('current_month')} (${daysInViewMonth.monthName})`
                       : selectedDate
                       ? new Date(selectedDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
-                      : `Custom: ${daysInViewMonth.monthName}`}
+                      : `${t('custom_range_label')}: ${daysInViewMonth.monthName}`}
                   </Text>
                   <View style={[styles.dateFilterBadge, { backgroundColor: 'rgba(59,130,246,0.15)' }]}>
                     <Text style={[styles.dateFilterBadgeText, { color: '#3B82F6' }]}>
-                      {filteredCompletedVisits.length} {filteredCompletedVisits.length === 1 ? 'Report' : 'Reports'}
+                      {filteredCompletedVisits.length} {filteredCompletedVisits.length === 1 ? t('report_singular') : t('reports_plural')}
                     </Text>
                   </View>
                 </View>
                 <Text style={[styles.dateFilterSubtitle, { color: colors.textSecondary }]}>
                   {completedFilter === 'week'
-                    ? 'Showing Monday to Sunday reports'
+                    ? t('showing_mon_sun_reports')
                     : completedFilter === 'month'
-                    ? 'Showing all reports for current calendar month'
+                    ? t('showing_current_month_reports')
                     : selectedDate
-                    ? 'Showing reports for selected date'
-                    : 'Showing all reports for this navigated month'}
+                    ? t('showing_selected_date_reports')
+                    : t('showing_navigated_month_reports')}
                 </Text>
               </View>
 
@@ -1826,7 +1836,7 @@ export default function VisitsScreen() {
                       onPress={() => setSelectedDate(null)}
                     >
                       <X color={colors.textSecondary} size={13} style={{ marginRight: 4 }} />
-                      <Text style={[styles.dateFilterResetBtnText, { color: colors.textSecondary }]}>All Days</Text>
+                      <Text style={[styles.dateFilterResetBtnText, { color: colors.textSecondary }]}>{t('all_days')}</Text>
                     </TouchableOpacity>
                   )}
                   {completedFilter !== 'week' && (
@@ -1839,7 +1849,7 @@ export default function VisitsScreen() {
                         setSelectedDate(null);
                       }}
                     >
-                      <Text style={[styles.dateFilterResetBtnText, { color: '#3B82F6' }]}>This Week</Text>
+                      <Text style={[styles.dateFilterResetBtnText, { color: '#3B82F6' }]}>{t('this_week')}</Text>
                     </TouchableOpacity>
                   )}
                 </View>
@@ -1850,16 +1860,16 @@ export default function VisitsScreen() {
               <View style={styles.emptyBox}>
                 <AlertCircle color="#64748B" size={48} style={{ marginBottom: 12 }} />
                 <Text style={styles.emptyTitle}>
-                  {selectedDate ? 'No Reports On Selected Date' : t('no_reports_yet')}
+                  {selectedDate ? t('no_reports_selected_date') : t('no_reports_yet')}
                 </Text>
                 <Text style={styles.emptySubtitle}>
                   {completedFilter === 'week'
-                    ? 'No completed visit reports have been submitted during the current week.'
+                    ? t('no_reports_week_desc')
                     : completedFilter === 'month'
-                    ? 'No completed visit reports found for the current month.'
+                    ? t('no_reports_month_desc')
                     : selectedDate
-                    ? `No completed visit reports found for ${new Date(selectedDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}.`
-                    : `No completed visit reports found for ${daysInViewMonth.monthName}.`}
+                    ? t('no_reports_for_period_desc', { period: new Date(selectedDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) })
+                    : t('no_reports_for_period_desc', { period: daysInViewMonth.monthName })}
                 </Text>
                 {completedFilter !== 'week' && (
                   <TouchableOpacity
@@ -1871,7 +1881,7 @@ export default function VisitsScreen() {
                       setSelectedDate(null);
                     }}
                   >
-                    <Text style={styles.startBtnText}>Show Current Week Reports</Text>
+                    <Text style={styles.startBtnText}>{t('show_current_week_reports')}</Text>
                   </TouchableOpacity>
                 )}
               </View>
@@ -2041,27 +2051,27 @@ export default function VisitsScreen() {
                     </View>
                     <View style={styles.gridInfoBox}>
                       <View style={styles.infoRowItem}>
-                        <Text style={styles.gridLabel}>Client Name</Text>
+                        <Text style={styles.gridLabel}>{t('client_name_label')}</Text>
                         <Text style={styles.gridValue}>{selectedReport?.clientName || 'ADIENT INDIA PVT LTD'}</Text>
                       </View>
                       <View style={styles.infoRowItem}>
-                        <Text style={styles.gridLabel}>Site Name</Text>
+                        <Text style={styles.gridLabel}>{t('site_name_label')}</Text>
                         <Text style={styles.gridValue}>{selectedReport?.siteName || 'ADIENT - PIMPRI'}</Text>
                       </View>
                       <View style={styles.infoRowItem}>
-                        <Text style={styles.gridLabel}>Visit Type</Text>
+                        <Text style={styles.gridLabel}>{t('visit_type_label')}</Text>
                         <Text style={styles.gridValue}>{selectedReport?.visitType}</Text>
                       </View>
                       <View style={styles.infoRowItem}>
-                        <Text style={styles.gridLabel}>Officer Name</Text>
+                        <Text style={styles.gridLabel}>{t('officer_name_label')}</Text>
                         <Text style={styles.gridValue}>{selectedReport?.officer || 'Amit Kulkarni'}</Text>
                       </View>
                       <View style={styles.infoRowItem}>
-                        <Text style={styles.gridLabel}>Start Time</Text>
+                        <Text style={styles.gridLabel}>{t('start_time_label')}</Text>
                         <Text style={styles.gridValue}>{selectedReport?.rawReport?.['check-in_time'] || selectedReport?.rawReport?.start_time || selectedReport?.rawReport?.startTime || '—'}</Text>
                       </View>
                       <View style={styles.infoRowItem}>
-                        <Text style={styles.gridLabel}>End Time</Text>
+                        <Text style={styles.gridLabel}>{t('end_time_label')}</Text>
                         <Text style={styles.gridValue}>{selectedReport?.rawReport?.['check-out_time'] || selectedReport?.rawReport?.end_time || selectedReport?.rawReport?.endTime || '—'}</Text>
                       </View>
                       {selectedReport?.visitType === 'Patrolling Tour' && (() => {
@@ -2098,7 +2108,7 @@ export default function VisitsScreen() {
 
                         return (
                           <View style={styles.infoRowItemFull}>
-                            <Text style={styles.gridLabel}>CHECKPOINT COVERAGE</Text>
+                            <Text style={styles.gridLabel}>{t('checkpoint_coverage_label')}</Text>
                             <Text style={[styles.gridValue, { color: coverageColor, fontWeight: '800' }]}>
                               {coverageText}
                             </Text>
@@ -2270,8 +2280,8 @@ export default function VisitsScreen() {
                                     if (!isFailed) setSelectedImagePreview(fullUrl);
                                     else {
                                       Alert.alert(
-                                        'Photo Not Available',
-                                        'This photo could not be found on the server (404 Not Found). It was recorded on a different server session and was not stored in permanent cloud storage.'
+                                        t('photo_not_available_title'),
+                                        t('photo_404_server_msg')
                                       );
                                     }
                                   }}
@@ -2525,8 +2535,8 @@ export default function VisitsScreen() {
                                     if (!isFailed) setSelectedImagePreview(fullUrl);
                                     else {
                                       Alert.alert(
-                                        'Photo Not Available',
-                                        'This photo could not be retrieved from the server (404 Not Found).'
+                                        t('photo_not_available_title'),
+                                        t('photo_404_short_msg')
                                       );
                                     }
                                   }}

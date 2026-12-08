@@ -15,6 +15,7 @@ import {
   KeyboardAvoidingView,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { PhotoSourceModal } from '../../../components/ui/PhotoSourceModal';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import {
   ArrowLeft,
@@ -320,8 +321,12 @@ export default function TourExecuteScreen() {
         const localDistance = haversineDistanceMeters(lat, lng, targetLat, targetLng);
         if (localDistance > allowedRadius) {
           Alert.alert(
-            'Too Far From Checkpoint',
-            `You are ${Math.round(localDistance)} meters away from '${cp.name}'.\n\nPlease move within ${Math.round(allowedRadius)} meters of the checkpoint and try again.`
+            t('too_far_from_checkpoint_title'),
+            t('too_far_gps_msg', {
+              distance: Math.round(localDistance),
+              checkpoint: cp.name,
+              radius: Math.round(allowedRadius),
+            })
           );
           setVerifyingCpOid(null);
           return;
@@ -375,16 +380,16 @@ export default function TourExecuteScreen() {
         setExpandedCpOid(cp.oid);
 
         Alert.alert(
-          t('verification_success_title') || 'Verification Successful',
-          `Checkpoint '${cp.name}' verified successfully via GPS! Please complete the inspection questions.`
+          t('verification_success_title'),
+          t('gps_verified_cp_msg', { checkpoint: cp.name })
         );
       } else {
-        const failReason = res?.failure_reason || res?.message || 'Unable to verify this checkpoint. Please try again.';
-        Alert.alert('Verification Failed', failReason);
+        const failReason = res?.failure_reason || res?.message || t('gps_verify_cp_error');
+        Alert.alert(t('verification_failed_title'), failReason);
       }
     } catch (e: any) {
       const detail = e?.response?.data?.detail;
-      let msg = 'Could not verify your GPS location for this checkpoint. Please check your location settings and try again.';
+      let msg = t('gps_verify_cp_error');
       if (typeof detail === 'string' && detail.trim()) {
         msg = detail;
       } else if (detail && typeof detail === 'object') {
@@ -393,8 +398,8 @@ export default function TourExecuteScreen() {
         msg = e.message;
       }
       const alertTitle = msg.toLowerCase().includes('too far')
-        ? 'Too Far From Checkpoint'
-        : 'Verification Failed';
+        ? t('too_far_from_checkpoint_title')
+        : t('verification_failed_title');
       Alert.alert(alertTitle, msg);
     } finally {
       setVerifyingCpOid(null);
@@ -439,8 +444,12 @@ export default function TourExecuteScreen() {
         const localDistance = haversineDistanceMeters(lat, lng, targetLat, targetLng);
         if (localDistance > allowedRadius) {
           Alert.alert(
-            'Too Far From Checkpoint',
-            `You are ${Math.round(localDistance)} meters away from '${activeScanningCp.name}'.\n\nPlease move within ${Math.round(allowedRadius)} meters of the checkpoint and try scanning again.`
+            t('too_far_from_checkpoint_title'),
+            t('too_far_qr_msg', {
+              distance: Math.round(localDistance),
+              checkpoint: activeScanningCp.name,
+              radius: Math.round(allowedRadius),
+            })
           );
           setVerifyingCpOid(null);
           setActiveScanningCp(null);
@@ -499,16 +508,16 @@ export default function TourExecuteScreen() {
         setExpandedCpOid(activeScanningCp.oid);
 
         Alert.alert(
-          t('verification_success_title') || 'Verification Successful',
-          `Checkpoint '${activeScanningCp.name}' scanned & verified successfully! You may now fill in the checklist.`
+          t('verification_success_title'),
+          t('qr_verified_cp_msg', { checkpoint: activeScanningCp.name })
         );
       } else {
-        const failReason = res?.failure_reason || res?.message || 'Unable to verify this checkpoint. Please check the QR code and try again.';
-        Alert.alert('Verification Failed', failReason);
+        const failReason = res?.failure_reason || res?.message || t('qr_verify_cp_error');
+        Alert.alert(t('verification_failed_title'), failReason);
       }
     } catch (e: any) {
       const detail = e?.response?.data?.detail;
-      let msg = 'Could not verify this checkpoint. Please make sure you are scanning the correct QR code and try again.';
+      let msg = t('qr_verify_cp_error');
       if (typeof detail === 'string' && detail.trim()) {
         msg = detail;
       } else if (detail && typeof detail === 'object') {
@@ -517,13 +526,9 @@ export default function TourExecuteScreen() {
         msg = e.message;
       }
       const lower = msg.toLowerCase();
-      const alertTitle = lower.includes('wrong qr')
-        ? 'Wrong QR Code'
-        : lower.includes('too far')
-        ? 'Too Far From Checkpoint'
-        : lower.includes('no qr')
-        ? 'No QR Code Detected'
-        : 'Verification Failed';
+      const alertTitle = lower.includes('too far')
+        ? t('too_far_from_checkpoint_title')
+        : t('verification_failed_title');
       Alert.alert(alertTitle, msg);
     } finally {
       setVerifyingCpOid(null);
@@ -613,6 +618,8 @@ export default function TourExecuteScreen() {
     await persistDraftUpdate(updatedDraft);
   };
 
+  const [photoCaptureTarget, setPhotoCaptureTarget] = useState<{ cpOid: number; q: TourQuestion } | null>(null);
+
   // Photo Capture
   const handleCapturePhoto = async (cpOid: number, q: TourQuestion) => {
     if (!draft) return;
@@ -621,53 +628,47 @@ export default function TourExecuteScreen() {
     const currentPhotos = currentResp?.photos || [];
 
     if (currentPhotos.length >= q.max_photos) {
-      Alert.alert(t('required') || 'Maximum Photos Reached', `This question allows up to ${q.max_photos} photos.`);
+      Alert.alert(t('max_photos_reached_title'), t('max_photos_reached_msg', { max: q.max_photos }));
       return;
     }
 
-    Alert.alert(
-      t('attach_photo_title') || 'Attach Question Photo',
-      t('choose_camera_gallery') || 'Take a picture of the inspected checkpoint item:',
-      [
-        {
-          text: t('camera_option') || 'Camera',
-          onPress: async () => {
-            const perm = await ImagePicker.requestCameraPermissionsAsync();
-            if (!perm.granted) {
-              Alert.alert(t('perm_required_title') || 'Permission Denied', t('camera_perm_checkpoint_msg') || 'Camera access is required to attach inspection evidence.');
-              return;
-            }
-            const res = await ImagePicker.launchCameraAsync({
-              mediaTypes: ['images'],
-              allowsEditing: true,
-              quality: 0.6,
-            });
-            if (!res.canceled && res.assets && res.assets[0]) {
-              await addPhotoToQuestion(cpOid, q.oid, res.assets[0].uri);
-            }
-          },
-        },
-        {
-          text: t('gallery_option') || 'Gallery',
-          onPress: async () => {
-            const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-            if (!perm.granted) {
-              Alert.alert(t('perm_required_title') || 'Permission Denied', t('gallery_perm_checkpoint_msg') || 'Gallery access is required.');
-              return;
-            }
-            const res = await ImagePicker.launchImageLibraryAsync({
-              mediaTypes: ['images'],
-              allowsEditing: true,
-              quality: 0.6,
-            });
-            if (!res.canceled && res.assets && res.assets[0]) {
-              await addPhotoToQuestion(cpOid, q.oid, res.assets[0].uri);
-            }
-          },
-        },
-        { text: 'Cancel', style: 'cancel' },
-      ]
-    );
+    setPhotoCaptureTarget({ cpOid, q });
+  };
+
+  const handleCaptureCamera = async (allowCrop: boolean) => {
+    if (!photoCaptureTarget) return;
+    const { cpOid, q } = photoCaptureTarget;
+    const perm = await ImagePicker.requestCameraPermissionsAsync();
+    if (!perm.granted) {
+      Alert.alert(t('perm_required_title'), t('camera_perm_checkpoint_msg'));
+      return;
+    }
+    const res = await ImagePicker.launchCameraAsync({
+      mediaTypes: ['images'],
+      allowsEditing: allowCrop,
+      quality: 0.6,
+    });
+    if (!res.canceled && res.assets && res.assets[0]) {
+      await addPhotoToQuestion(cpOid, q.oid, res.assets[0].uri);
+    }
+  };
+
+  const handleCaptureGallery = async (allowCrop: boolean) => {
+    if (!photoCaptureTarget) return;
+    const { cpOid, q } = photoCaptureTarget;
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) {
+      Alert.alert(t('perm_required_title'), t('gallery_perm_checkpoint_msg'));
+      return;
+    }
+    const res = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: allowCrop,
+      quality: 0.6,
+    });
+    if (!res.canceled && res.assets && res.assets[0]) {
+      await addPhotoToQuestion(cpOid, q.oid, res.assets[0].uri);
+    }
   };
 
   const addPhotoToQuestion = async (cpOid: number, qOid: number, localUri: string) => {
@@ -763,7 +764,7 @@ export default function TourExecuteScreen() {
   const handlePressSubmitCheckpoint = (cp: TourCheckpoint) => {
     const cpExec = draft?.checkpoints[cp.oid];
     if (!cpExec || cpExec.verification_status !== 'server_verified') {
-      Alert.alert(t('required') || 'Verification Required', t('verification_required_msg') || 'You must verify this checkpoint before submitting responses.');
+      Alert.alert(t('verification_required_title'), t('verification_required_msg'));
       return;
     }
 
@@ -771,13 +772,13 @@ export default function TourExecuteScreen() {
     for (const q of cp.questions) {
       const resp = cpExec.responses[q.oid];
       if (q.is_mandatory && (!resp || !resp.response_value)) {
-        Alert.alert(t('required') || 'Question Required', `${t('mandatory_question_prompt') || 'Please answer the mandatory question:'}\n"${q.text}"`);
+        Alert.alert(t('question_required_title_short'), `${t('mandatory_question_prompt')}\n"${q.text}"`);
         return;
       }
       if (resp && resp.is_failure && q.requires_comment_on_failure && (!resp.comment || !resp.comment.trim())) {
         Alert.alert(
-          t('required') || 'Remark Required on Failure',
-          `${t('remark_required_failed_q') || 'A written remark is required for the failed question:'}\n"${q.text}"`
+          t('remark_required_failure_title'),
+          `${t('remark_required_failed_q')}\n"${q.text}"`
         );
         return;
       }
@@ -786,8 +787,8 @@ export default function TourExecuteScreen() {
         if (photoCount < q.min_photos) {
           const needed = q.min_photos - photoCount;
           Alert.alert(
-            t('attach_photo_required') || 'Attach Photo (Required)',
-            `Please attach at least ${q.min_photos} photo(s) (${needed} more required) for:\n\n"${q.text}"`
+            t('attach_photo_required'),
+            t('photo_required_min_for_q', { min: q.min_photos, needed, question: q.text })
           );
           return;
         }
@@ -934,10 +935,10 @@ export default function TourExecuteScreen() {
     if (completedCount === 0) {
       setAlertModal({
         visible: true,
-        title: 'Check Out Tour',
-        message: 'No checkpoints have been scanned. Are you sure you want to check out and exit this tour?',
-        confirmText: 'Yes, Check Out',
-        cancelText: 'Continue Tour',
+        title: t('check_out_tour_title'),
+        message: t('no_cp_scanned_checkout_msg'),
+        confirmText: t('yes_check_out'),
+        cancelText: t('continue_tour'),
         confirmVariant: 'danger',
         buttonLayout: 'column',
         onConfirm: () => {
@@ -951,12 +952,12 @@ export default function TourExecuteScreen() {
 
     setAlertModal({
       visible: true,
-      title: isFull ? 'Finalize Patrolling Tour' : 'Check Out Patrolling Tour',
+      title: isFull ? t('finalize_patrol_tour_title') : t('checkout_patrol_tour_title'),
       message: isFull
-        ? `All ${totalCount} checkpoints have been completed! Proceed to view and finalize the inspection report?`
-        : `You have completed ${completedCount} of ${totalCount} checkpoints.\n\nDo you want to check out now and exit patrolling? The inspection report will be generated accurately for the ${completedCount} completed checkpoint(s).`,
-      confirmText: isFull ? 'Finalize Report' : 'Check Out Now',
-      cancelText: 'Cancel',
+        ? t('finalize_tour_all_cp_msg', { total: totalCount })
+        : t('checkout_tour_partial_cp_msg', { completed: completedCount, total: totalCount }),
+      confirmText: isFull ? t('finalize_report') : t('check_out_now_btn'),
+      cancelText: t('cancel'),
       confirmVariant: isFull ? 'primary' : 'danger',
       buttonLayout: 'column',
       onConfirm: () => {
@@ -1054,7 +1055,7 @@ export default function TourExecuteScreen() {
                 { color: allCompleted ? '#FFFFFF' : '#EF4444' },
               ]}
             >
-              {allCompleted ? 'Finish' : 'Check Out'}
+              {allCompleted ? t('finish') : t('checkout')}
             </Text>
           </View>
         </TouchableOpacity>
@@ -1064,9 +1065,9 @@ export default function TourExecuteScreen() {
         {/* Tour Progress Card */}
         <View style={[styles.progressCard, { backgroundColor: cardBg, borderColor: cardBorder }]}>
           <View style={styles.progressHeaderRow}>
-            <Text style={[styles.progressHeading, { color: textColor }]}>Tour Progress</Text>
+            <Text style={[styles.progressHeading, { color: textColor }]}>{t('tour_progress')}</Text>
             <Text style={[styles.progressRatio, { color: allCompleted ? '#22C55E' : '#3B82F6' }]}>
-              {completedCount} of {totalCount} Checkpoints Done
+              {t('checkpoints_done_ratio', { completed: completedCount, total: totalCount })}
             </Text>
           </View>
           <View style={[styles.progressBarTrack, { backgroundColor: isDark ? '#1E293B' : '#E2E8F0' }]}>
@@ -1171,7 +1172,7 @@ export default function TourExecuteScreen() {
                     {/* Status Pill - Only shown when completed */}
                     {isCompleted && (
                       <View style={styles.statePillCompleted}>
-                        <Text style={styles.statePillCompletedText}>COMPLETED</Text>
+                        <Text style={styles.statePillCompletedText}>{t('completed_caps')}</Text>
                       </View>
                     )}
                   </TouchableOpacity>
@@ -1181,7 +1182,7 @@ export default function TourExecuteScreen() {
                     <View style={styles.completedInfoBox}>
                       <View style={styles.verifiedRow}>
                         <ShieldCheck color="#22C55E" size={15} />
-                        <Text style={styles.verifiedText}>GPS VERIFIED (WITHIN RANGE)</Text>
+                        <Text style={styles.verifiedText}>{t('gps_verified_within_range')}</Text>
                       </View>
                       {cpExec.verified_at && (
                         <Text style={[styles.verifiedTimeText, { color: subTextColor }]}>
@@ -1207,12 +1208,12 @@ export default function TourExecuteScreen() {
                           ) : cp.verification_mode === 'GPS_ONLY' ? (
                             <>
                               <MapPin color="#FFFFFF" size={16} />
-                              <Text style={styles.verifyActionBtnText}>Verify GPS Location</Text>
+                              <Text style={styles.verifyActionBtnText}>{t('verify_gps_location')}</Text>
                             </>
                           ) : (
                             <>
                               <QrCode color="#FFFFFF" size={16} />
-                              <Text style={styles.verifyActionBtnText}>Scan Checkpoint QR</Text>
+                              <Text style={styles.verifyActionBtnText}>{t('scan_checkpoint_qr')}</Text>
                             </>
                           )}
                         </TouchableOpacity>
@@ -1269,18 +1270,18 @@ export default function TourExecuteScreen() {
                                 <View style={styles.badgeRow}>
                                   {q.is_mandatory && (
                                     <View style={styles.mandBadge}>
-                                      <Text style={styles.mandBadgeText}>MANDATORY</Text>
+                                      <Text style={styles.mandBadgeText}>{t('mandatory_caps')}</Text>
                                     </View>
                                   )}
                                   {q.is_critical && (
                                     <View style={styles.critBadge}>
-                                      <Text style={styles.critBadgeText}>CRITICAL</Text>
+                                      <Text style={styles.critBadgeText}>{t('critical_caps')}</Text>
                                     </View>
                                   )}
                                   {isValFailed && (
                                     <View style={styles.failBadge}>
                                       <AlertTriangle color="#EF4444" size={11} />
-                                      <Text style={styles.failBadgeText}>FAILED CHECK</Text>
+                                      <Text style={styles.failBadgeText}>{t('failed_check_caps')}</Text>
                                     </View>
                                   )}
                                 </View>
@@ -1512,7 +1513,7 @@ export default function TourExecuteScreen() {
                                         style={styles.addPhotoBtn}
                                       >
                                         <Camera color="#FFFFFF" size={14} />
-                                        <Text style={styles.addPhotoBtnText}>Snap Photo</Text>
+                                        <Text style={styles.addPhotoBtnText}>{t('snap_photo')}</Text>
                                       </TouchableOpacity>
                                     )}
                                   </View>
@@ -1555,7 +1556,7 @@ export default function TourExecuteScreen() {
                             ) : (
                               <>
                                 <Send color="#FFFFFF" size={16} />
-                                <Text style={styles.submitCpBtnText}>Submit Checkpoint Answers</Text>
+                                <Text style={styles.submitCpBtnText}>{t('submit_checkpoint_answers')}</Text>
                               </>
                             )}
                           </TouchableOpacity>
@@ -1582,14 +1583,14 @@ export default function TourExecuteScreen() {
             <>
               <CheckCircle2 color="#FFFFFF" size={20} />
               <Text style={styles.finishTourBtnText}>
-                Finalize & View Tour Report ({completedCount}/{totalCount})
+                {t('finalize_view_tour_report', { completed: completedCount, total: totalCount })}
               </Text>
             </>
           ) : (
             <>
               <LogOut color="#FFFFFF" size={20} />
               <Text style={styles.finishTourBtnText}>
-                Check Out Patrolling ({completedCount}/{totalCount} Covered)
+                {t('check_out_patrolling_covered', { completed: completedCount, total: totalCount })}
               </Text>
             </>
           )}
@@ -1618,7 +1619,7 @@ export default function TourExecuteScreen() {
             >
               <X color="#FFFFFF" size={22} />
             </TouchableOpacity>
-            <Text style={styles.scannerTitle}>Scan Checkpoint QR</Text>
+            <Text style={styles.scannerTitle}>{t('scan_checkpoint_qr')}</Text>
             <TouchableOpacity
               onPress={() => setTorchOn(!torchOn)}
               style={styles.scannerTorchBtn}
@@ -1665,6 +1666,15 @@ export default function TourExecuteScreen() {
             setAlertModal((prev) => ({ ...prev, visible: false }));
           }
         }}
+      />
+
+      <PhotoSourceModal
+        visible={photoCaptureTarget !== null}
+        title={t('attach_photo_title')}
+        subtitle={t('choose_camera_gallery')}
+        onSelectCamera={handleCaptureCamera}
+        onSelectGallery={handleCaptureGallery}
+        onClose={() => setPhotoCaptureTarget(null)}
       />
     </SafeAreaView>
   );

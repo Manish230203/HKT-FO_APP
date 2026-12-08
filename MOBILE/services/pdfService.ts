@@ -1,6 +1,7 @@
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
+import * as IntentLauncher from 'expo-intent-launcher';
 import { Platform } from 'react-native';
 import { Config } from '../constants/Config';
 import { UDF_LOGO_BASE64, EAGLE_LOGO_BASE64 } from '../constants/companyLogos';
@@ -919,30 +920,51 @@ export const generateAndShareVisitPdf = async (
       </html>
     `;
 
-    // Generate PDF File locally
-    const { uri } = await Print.printToFileAsync({
+    // Generate PDF File locally with base64 so we can write directly to documentDirectory on Android
+    const { uri, base64 } = await Print.printToFileAsync({
       html: htmlContent,
-      base64: false,
+      base64: true,
     });
 
-    if (!uri) {
+    if (!uri && !base64) {
       return { success: false, message: 'PDF file was not created by the native engine.' };
     }
 
-    // Name the downloaded/shared PDF file exactly after the reportId
+    // Name the downloaded/shared PDF file cleanly (alphanumeric + hyphens only)
     const safeReportId = String(reportId || 'Report')
-      .replace(/[\/\\:*?"<>|]/g, '-')
-      .trim();
+      .replace(/[^a-zA-Z0-9_-]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .trim() || 'Visit_Report';
     const targetFilename = `${safeReportId}.pdf`;
-    const namedPdfUri = `${FileSystem.cacheDirectory}${targetFilename}`;
+    const baseDir = FileSystem.documentDirectory || FileSystem.cacheDirectory;
+    const namedPdfUri = baseDir ? `${baseDir}${targetFilename}` : uri;
 
-    try {
-      await FileSystem.copyAsync({
-        from: uri,
-        to: namedPdfUri,
-      });
-    } catch (copyErr) {
-      console.warn('Could not copy PDF with custom name:', copyErr);
+    if (baseDir) {
+      try {
+        await FileSystem.deleteAsync(namedPdfUri, { idempotent: true });
+      } catch {}
+
+      let wrote = false;
+      if (base64) {
+        try {
+          await FileSystem.writeAsStringAsync(namedPdfUri, base64, {
+            encoding: FileSystem.EncodingType.Base64,
+          });
+          wrote = true;
+        } catch (writeErr) {
+          console.warn('Could not write PDF base64:', writeErr);
+        }
+      }
+      if (!wrote && uri) {
+        try {
+          await FileSystem.copyAsync({
+            from: uri,
+            to: namedPdfUri,
+          });
+        } catch (copyErr) {
+          console.warn('Could not copy PDF with custom name:', copyErr);
+        }
+      }
     }
 
     const shareUri = (await FileSystem.getInfoAsync(namedPdfUri)).exists ? namedPdfUri : uri;
@@ -950,12 +972,44 @@ export const generateAndShareVisitPdf = async (
     // Share / Open PDF with native intent
     const isShareAvailable = await Sharing.isAvailableAsync().catch(() => false);
     if (isShareAvailable) {
-      await Sharing.shareAsync(shareUri, {
-        mimeType: 'application/pdf',
-        dialogTitle: `${safeReportId}`,
-        UTI: 'com.adobe.pdf',
-      });
-      return { success: true, uri: shareUri };
+      try {
+        await Sharing.shareAsync(shareUri, {
+          mimeType: 'application/pdf',
+          dialogTitle: `${safeReportId}`,
+          UTI: 'com.adobe.pdf',
+        });
+        return { success: true, uri: shareUri };
+      } catch (shareErr: any) {
+        console.warn('Sharing.shareAsync failed, trying Android fallback:', shareErr);
+        if (Platform.OS === 'android') {
+          try {
+            const contentUri = await FileSystem.getContentUriAsync(shareUri);
+            await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
+              data: contentUri,
+              flags: 1, // FLAG_GRANT_READ_URI_PERMISSION
+              type: 'application/pdf',
+            });
+            return { success: true, uri: shareUri };
+          } catch (intentErr) {
+            console.warn('IntentLauncher PDF view fallback failed:', intentErr);
+          }
+          if (base64 && FileSystem.StorageAccessFramework) {
+            const perm = await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
+            if (perm.granted) {
+              const safUri = await FileSystem.StorageAccessFramework.createFileAsync(
+                perm.directoryUri,
+                safeReportId,
+                'application/pdf'
+              );
+              await FileSystem.writeAsStringAsync(safUri, base64, {
+                encoding: FileSystem.EncodingType.Base64,
+              });
+              return { success: true, uri: safUri, message: `PDF saved as: ${targetFilename}` };
+            }
+          }
+        }
+        throw shareErr;
+      }
     } else {
       if (Platform.OS === 'web') {
         window.open(shareUri, '_blank');

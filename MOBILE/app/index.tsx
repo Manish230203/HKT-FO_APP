@@ -4,10 +4,12 @@ import { useRouter } from 'expo-router';
 import { useAuth } from '../context/AuthContext';
 import { getConsentSetting } from '../services/db';
 import { useTheme } from '../context/ThemeContext';
+import { useLanguage } from '../context/LanguageContext';
 
 export default function IndexScreen() {
   const { isLoading, user } = useAuth();
   const { colors } = useTheme();
+  const { t } = useLanguage();
   const router = useRouter();
 
   useEffect(() => {
@@ -37,7 +39,7 @@ export default function IndexScreen() {
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <ActivityIndicator size="large" color={colors.primary} />
-      <Text style={[styles.text, { color: colors.textSecondary }]}>Initializing VIGILO-O...</Text>
+      <Text style={[styles.text, { color: colors.textSecondary }]}>{t('initializing_app')}</Text>
     </View>
   );
 }

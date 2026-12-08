@@ -184,7 +184,7 @@ export default function ScanChecklistScreen() {
           <ArrowLeft color={colors.text} size={22} />
         </TouchableOpacity>
         <View style={styles.headerTextCol}>
-          <Text style={styles.headerTitle}>Scan Site QR Code</Text>
+          <Text style={styles.headerTitle}>{t('scan_site_qr_title')}</Text>
           <Text style={styles.headerSubtitle}>
             Scan QR sticker at site to open its assigned checklist
           </Text>
@@ -197,7 +197,7 @@ export default function ScanChecklistScreen() {
           <Shield color="#3B82F6" size={22} />
         </View>
         <View style={{ flex: 1, marginRight: 8 }}>
-          <Text style={styles.targetLabel}>TARGET SITE</Text>
+          <Text style={styles.targetLabel}>{t('target_site_caps')}</Text>
           <TouchableOpacity
             style={styles.siteSelectRow}
             onPress={() => setSitePickerVisible(true)}
@@ -261,11 +261,11 @@ export default function ScanChecklistScreen() {
                 {validating && (
                   <View style={styles.validatingOverlay}>
                     <ActivityIndicator size="large" color="#3B82F6" />
-                    <Text style={styles.validatingText}>Verifying Site QR...</Text>
+                    <Text style={styles.validatingText}>{t('verifying_site_qr')}</Text>
                   </View>
                 )}
               </View>
-              <Text style={styles.hintText}>Align QR code within frame</Text>
+              <Text style={styles.hintText}>{t('align_qr_frame')}</Text>
             </View>
           </View>
         )}
@@ -280,7 +280,7 @@ export default function ScanChecklistScreen() {
             activeOpacity={0.85}
           >
             <RefreshCw color="#FFFFFF" size={18} style={{ marginRight: 8 }} />
-            <Text style={styles.rescanBtnText}>Scan Again</Text>
+            <Text style={styles.rescanBtnText}>{t('scan_again')}</Text>
           </TouchableOpacity>
         ) : null}
 

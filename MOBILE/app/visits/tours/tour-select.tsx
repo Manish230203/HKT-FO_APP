@@ -386,10 +386,10 @@ export default function TourSelectScreen() {
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
           <Text style={[styles.headerTitle, { color: '#3B82F6' }]}>
-            Tours
+            {t('tours')}
           </Text>
           <Text style={[styles.headerSubtitle, { color: subTextColor }]}>
-            Browse & execute tours in your branch
+            {t('browse_execute_tours')}
           </Text>
         </View>
       </View>
@@ -410,7 +410,7 @@ export default function TourSelectScreen() {
           <Search color={subTextColor} size={18} style={{ marginRight: 8 }} />
           <TextInput
             style={[styles.searchInput, { color: textColor }]}
-            placeholder="Search tours, sites, or clients..."
+            placeholder={t('search_tours_placeholder')}
             placeholderTextColor={subTextColor}
             value={searchQuery}
             onChangeText={setSearchQuery}
@@ -426,10 +426,10 @@ export default function TourSelectScreen() {
         {/* Section Title */}
         <View style={styles.sectionHeader}>
           <Text style={[styles.sectionTitle, { color: textColor }]}>
-            Available Tours
+            {t('available_tours')}
           </Text>
           <Text style={[styles.sectionCount, { color: '#3B82F6' }]}>
-            {filteredTours.length} {filteredTours.length === 1 ? 'Tour' : 'Tours'}
+            {filteredTours.length} {filteredTours.length === 1 ? t('tour_singular') : t('tours')}
           </Text>
         </View>
 
@@ -438,13 +438,13 @@ export default function TourSelectScreen() {
           <View style={styles.loadingBox}>
             <ActivityIndicator size="large" color="#3B82F6" />
             <Text style={[styles.loadingText, { color: subTextColor }]}>
-              {isGlobalTourView ? 'Loading database tours...' : 'Loading assigned tours...'}
+              {isGlobalTourView ? t('loading_db_tours') : t('loading_assigned_tours')}
             </Text>
           </View>
         ) : filteredTours.length === 0 ? (
           <View style={[styles.emptyBox, { backgroundColor: cardBg, borderColor: cardBorder }]}>
             <Shield color="#64748B" size={40} />
-            <Text style={[styles.emptyTitle, { color: textColor }]}>No Tours Found</Text>
+            <Text style={[styles.emptyTitle, { color: textColor }]}>{t('no_tours_found')}</Text>
             <Text style={[styles.emptyDesc, { color: subTextColor }]}>
               {isGlobalTourView
                 ? (searchQuery ? 'No tours match your search query.' : 'There are no tours present in the database.')
@@ -567,13 +567,13 @@ export default function TourSelectScreen() {
                     <>
                       <RotateCcw color="#0F172A" size={18} strokeWidth={2.5} />
                       <Text style={[styles.actionBtnText, { color: '#0F172A', fontWeight: '800' }]}>
-                        Resume Tour In Progress
+                        {t('resume_tour_in_progress')}
                       </Text>
                     </>
                   ) : (
                     <>
                       <Play color="#FFFFFF" size={18} />
-                      <Text style={styles.actionBtnText}>Start Tour</Text>
+                      <Text style={styles.actionBtnText}>{t('start_tour')}</Text>
                     </>
                   )}
                 </TouchableOpacity>
@@ -586,10 +586,10 @@ export default function TourSelectScreen() {
       {/* Active Tour in Progress Alert Modal */}
       <CustomAlertModal
         visible={activeTourAlert.visible}
-        title="Active Tour in Progress"
-        message={`Tour "${activeTourAlert.tourTitle}" is currently in progress and has not been checked out.\n\nYou cannot start a new tour until you check out or complete the ongoing tour.`}
-        confirmText="Go to Ongoing Tour"
-        cancelText="Cancel"
+        title={t('active_tour_progress_title')}
+        message={t('active_tour_blocking_msg', { tour: activeTourAlert.tourTitle })}
+        confirmText={t('go_to_ongoing_tour')}
+        cancelText={t('cancel')}
         buttonLayout="column"
         onClose={() => setActiveTourAlert({ visible: false, tourTitle: '', ongoingTour: null })}
         onConfirm={() => {

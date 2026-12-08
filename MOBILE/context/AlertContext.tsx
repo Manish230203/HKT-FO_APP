@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import { Alert, AlertButton, AlertOptions as RNAlertOptions } from 'react-native';
 import { CustomAlertModal, AlertButtonConfig } from '../components/ui/CustomAlertModal';
+import { useLanguage } from './LanguageContext';
 
 export interface ShowAlertParams {
   title: string;
@@ -23,6 +24,7 @@ interface AlertContextType {
 const AlertContext = createContext<AlertContextType | undefined>(undefined);
 
 export const AlertProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { t } = useLanguage();
   const [alertConfig, setAlertConfig] = useState<ShowAlertParams & { visible: boolean }>({
     visible: false,
     title: '',
@@ -45,10 +47,18 @@ export const AlertProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const showAlert = useCallback((params: ShowAlertParams) => {
     setAlertConfig({
       ...params,
+      title: params.title ? t(params.title) : '',
+      message: params.message ? t(params.message) : '',
+      confirmText: params.confirmText ? t(params.confirmText) : undefined,
+      cancelText: params.cancelText ? t(params.cancelText) : undefined,
+      buttons: params.buttons?.map((b) => ({
+        ...b,
+        text: b.text ? t(b.text) : b.text,
+      })),
       visible: true,
       buttonLayout: params.buttonLayout || (params.buttons && params.buttons.length === 2 ? 'column' : 'column'),
     });
-  }, []);
+  }, [t]);
 
   // Intercept global Alert.alert from 'react-native'
   useEffect(() => {
@@ -69,7 +79,7 @@ export const AlertProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             }))
           : [
               {
-                text: 'OK',
+                text: t('ok'),
                 style: 'default',
               },
             ];
@@ -90,7 +100,7 @@ export const AlertProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return () => {
       Alert.alert = originalAlert;
     };
-  }, [showAlert]);
+  }, [showAlert, t]);
 
   return (
     <AlertContext.Provider value={{ showAlert, hideAlert }}>

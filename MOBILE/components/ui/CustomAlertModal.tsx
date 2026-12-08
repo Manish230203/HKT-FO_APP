@@ -2,6 +2,7 @@ import React from 'react';
 import { Modal, View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { THEME } from '../../constants/theme';
 import { useTheme } from '../../context/ThemeContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { Button } from './Button';
 
 export interface AlertButtonConfig {
@@ -31,13 +32,16 @@ export const CustomAlertModal: React.FC<CustomAlertModalProps> = ({
   type = 'info',
   onClose,
   onConfirm,
-  confirmText = 'OK',
-  cancelText = 'Cancel',
+  confirmText,
+  cancelText,
   buttonLayout = 'column',
   confirmVariant,
   buttons,
 }) => {
   const { colors, isDark } = useTheme();
+  const { t } = useLanguage();
+  const resolvedConfirmText = confirmText || t('ok');
+  const resolvedCancelText = cancelText || t('cancel');
 
   const handleDismiss = () => {
     if (onClose) onClose();
@@ -51,7 +55,7 @@ export const CustomAlertModal: React.FC<CustomAlertModalProps> = ({
         const isDestructive = btn.style === 'destructive';
         return (
           <Button
-            title={btn.text || 'OK'}
+            title={btn.text || t('ok')}
             variant={isDestructive ? 'danger' : 'primary'}
             onPress={() => {
               handleDismiss();
@@ -76,7 +80,7 @@ export const CustomAlertModal: React.FC<CustomAlertModalProps> = ({
         return (
           <View style={styles.buttonCol}>
             <Button
-              title={actionBtn.text || confirmText || 'Confirm'}
+              title={actionBtn.text || confirmText || t('confirm')}
               variant={actionVariant}
               onPress={() => {
                 handleDismiss();
@@ -99,7 +103,7 @@ export const CustomAlertModal: React.FC<CustomAlertModalProps> = ({
               ]}
             >
               <Text style={[styles.cancelPillBtnText, { color: isDark ? '#E2E8F0' : '#475569' }]}>
-                {otherBtn.text || cancelText || 'Cancel'}
+                {otherBtn.text || resolvedCancelText}
               </Text>
             </TouchableOpacity>
           </View>
@@ -129,7 +133,7 @@ export const CustomAlertModal: React.FC<CustomAlertModalProps> = ({
                   ]}
                 >
                   <Text style={[styles.cancelPillBtnText, { color: isDark ? '#E2E8F0' : '#475569' }]}>
-                    {b.text || 'Cancel'}
+                    {b.text || resolvedCancelText}
                   </Text>
                 </TouchableOpacity>
               );
@@ -138,7 +142,7 @@ export const CustomAlertModal: React.FC<CustomAlertModalProps> = ({
             return (
               <Button
                 key={idx}
-                title={b.text || 'OK'}
+                title={b.text || t('ok')}
                 variant={b.style === 'destructive' ? 'danger' : isCancel ? 'ghost' : 'primary'}
                 onPress={() => {
                   handleDismiss();
@@ -160,7 +164,7 @@ export const CustomAlertModal: React.FC<CustomAlertModalProps> = ({
         return (
           <View style={styles.buttonCol}>
             <Button
-              title={confirmText}
+              title={resolvedConfirmText}
               variant={resolvedConfirmVariant}
               onPress={onConfirm}
               style={{ width: '100%', borderRadius: 14, paddingVertical: 13 }}
@@ -177,7 +181,7 @@ export const CustomAlertModal: React.FC<CustomAlertModalProps> = ({
               ]}
             >
               <Text style={[styles.cancelPillBtnText, { color: isDark ? '#E2E8F0' : '#475569' }]}>
-                {cancelText}
+                {resolvedCancelText}
               </Text>
             </TouchableOpacity>
           </View>
@@ -187,13 +191,13 @@ export const CustomAlertModal: React.FC<CustomAlertModalProps> = ({
       return (
         <View style={styles.buttonRow}>
           <Button
-            title={cancelText}
+            title={resolvedCancelText}
             variant="ghost"
             onPress={handleDismiss}
             style={styles.flexBtn}
           />
           <Button
-            title={confirmText}
+            title={resolvedConfirmText}
             variant={resolvedConfirmVariant}
             onPress={onConfirm}
             style={styles.flexBtn}
@@ -205,7 +209,7 @@ export const CustomAlertModal: React.FC<CustomAlertModalProps> = ({
     // Single confirm button
     return (
       <Button
-        title={confirmText}
+        title={resolvedConfirmText}
         variant={resolvedConfirmVariant}
         onPress={handleDismiss}
         style={{ width: '100%', borderRadius: 14, paddingVertical: 13 }}

@@ -3350,8 +3350,8 @@ def get_patrol_tour_reports(emp_oid: Optional[str] = Query(None), empOid: Option
                    comp.name as company_name, comp.short_name as company_short_name, comp.oid as company_id,
                    svs.session_check_in, svs.session_check_out,
                    COALESCE(
+                       NULLIF((SELECT COUNT(*) FROM FIELD_OFFICER_TOUR_CHECKPOINTS cp WHERE cp.tour_oid = COALESCE(tv.tour_oid, r.tour_oid) AND cp.is_active = 1), 0),
                        NULLIF(tv.total_checkpoints_count, 0),
-                       (SELECT COUNT(*) FROM FIELD_OFFICER_TOUR_CHECKPOINTS cp WHERE cp.tour_oid = COALESCE(tv.tour_oid, r.tour_oid) AND cp.is_active = 1),
                        0
                    ) as total_checkpoints,
                    CASE

@@ -472,7 +472,7 @@ export default function MarkAttendanceScreen() {
           return;
         }
         const pickerRes = await ImagePicker.launchCameraAsync({
-          allowsEditing: true,
+          allowsEditing: false,
           aspect: [1, 1],
           quality: 0.5,
           cameraType: ImagePicker.CameraType.front,

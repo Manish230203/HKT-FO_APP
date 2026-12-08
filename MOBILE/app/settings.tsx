@@ -9,7 +9,10 @@ import {
   Modal,
   Image,
   Alert,
+  Platform,
 } from 'react-native';
+import Constants from 'expo-constants';
+import * as Application from 'expo-application';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import {
@@ -33,6 +36,7 @@ import {
   Sun,
 } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
+import { PhotoSourceModal } from '../components/ui/PhotoSourceModal';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
@@ -67,6 +71,8 @@ export default function SettingsScreen() {
     return `${Config.BASE_URL}${trimmed.startsWith('/') ? '' : '/'}${trimmed}`;
   }, [profileImage, profileData, user]);
 
+  const [photoModalVisible, setPhotoModalVisible] = useState(false);
+
   React.useEffect(() => {
     setImageLoadFailed(false);
   }, [resolvedProfileUri]);
@@ -88,7 +94,7 @@ export default function SettingsScreen() {
     }
   };
 
-  const handleUploadImageFromLibrary = async () => {
+  const handleUploadImageFromLibrary = async (allowCrop: boolean = false) => {
     try {
       const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permissionResult.granted) {
@@ -98,7 +104,7 @@ export default function SettingsScreen() {
 
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        allowsEditing: true,
+        allowsEditing: allowCrop,
         aspect: [1, 1],
         quality: 0.8,
       });
@@ -120,7 +126,7 @@ export default function SettingsScreen() {
     }
   };
 
-  const handleOpenCamera = async () => {
+  const handleOpenCamera = async (allowCrop: boolean = false) => {
     try {
       const permissionResult = await ImagePicker.requestCameraPermissionsAsync();
       if (!permissionResult.granted) {
@@ -129,7 +135,7 @@ export default function SettingsScreen() {
       }
 
       const result = await ImagePicker.launchCameraAsync({
-        allowsEditing: true,
+        allowsEditing: allowCrop,
         aspect: [1, 1],
         quality: 0.8,
         cameraType: ImagePicker.CameraType.front,
@@ -153,16 +159,7 @@ export default function SettingsScreen() {
   };
 
   const handleSelectProfileImageOption = () => {
-    Alert.alert(
-      t('profile_photo_title'),
-      t('select_photo_option'),
-      [
-        { text: t('upload_from_gallery'), onPress: handleUploadImageFromLibrary },
-        { text: t('take_photo_camera'), onPress: handleOpenCamera },
-        { text: t('cancel'), style: 'cancel' },
-      ],
-      { cancelable: true }
-    );
+    setPhotoModalVisible(true);
   };
 
   const handleSignOut = async () => {
@@ -369,7 +366,7 @@ export default function SettingsScreen() {
           <View style={styles.departureCard}>
             <View style={styles.departureTitleRow}>
               <AlertTriangle color="#EF4444" size={22} />
-              <Text style={styles.departureTitle}>Departure Protocol</Text>
+              <Text style={styles.departureTitle}>{t('departure_protocol')}</Text>
             </View>
             <Text style={styles.departureSubText}>
               Terminating your account will erase logs and sync data. This action is irreversible.
@@ -379,7 +376,7 @@ export default function SettingsScreen() {
               onPress={() => setShowSignOutConfirm(true)}
               style={styles.signOutBtn}
             >
-              <Text style={styles.signOutBtnText}>SIGN OUT</Text>
+              <Text style={styles.signOutBtnText}>{t('sign_out_caps')}</Text>
             </TouchableOpacity>
           </View>
 
@@ -394,19 +391,28 @@ export default function SettingsScreen() {
 
             <View style={styles.appInfoRow}>
               <Text style={styles.appInfoLabel}>CORE SYSTEM</Text>
-              <Text style={styles.appInfoVal}>v3.0.4</Text>
+              <Text style={styles.appInfoVal}>
+                v{Constants.expoConfig?.version || Application.nativeApplicationVersion || '1.0.0'}
+              </Text>
             </View>
 
             <View style={styles.appInfoRow}>
               <Text style={styles.appInfoLabel}>UPDATE CHANNEL</Text>
               <View style={styles.stableBadge}>
-                <Text style={styles.stableText}>STABLE</Text>
+                <Text style={styles.stableText}>{__DEV__ ? 'DEVELOPMENT' : 'STABLE'}</Text>
               </View>
             </View>
 
             <View style={styles.appInfoRow}>
               <Text style={styles.appInfoLabel}>INTERFACE BUILD</Text>
-              <Text style={styles.appInfoVal}>v2.4.1</Text>
+              <Text style={styles.appInfoVal}>
+                v{(Platform.OS === 'ios'
+                  ? Constants.expoConfig?.ios?.buildNumber
+                  : Constants.expoConfig?.android?.versionCode?.toString()) ||
+                  Application.nativeBuildVersion ||
+                  Constants.expoConfig?.version ||
+                  '1.0.0'}
+              </Text>
             </View>
           </View>
 
@@ -518,6 +524,15 @@ export default function SettingsScreen() {
           onClose={() => setShowSignOutConfirm(false)}
           onConfirm={handleSignOut}
           confirmText={t('logout').toUpperCase()}
+        />
+
+        <PhotoSourceModal
+          visible={photoModalVisible}
+          title={t('profile_photo_title')}
+          subtitle={t('select_photo_option')}
+          onSelectCamera={(allowCrop) => handleOpenCamera(allowCrop)}
+          onSelectGallery={(allowCrop) => handleUploadImageFromLibrary(allowCrop)}
+          onClose={() => setPhotoModalVisible(false)}
         />
       </SafeAreaView>
     </SwipeableBackWrapper>

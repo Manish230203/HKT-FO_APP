@@ -231,6 +231,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           const timestampedUrl = `${Config.BASE_URL}${resData.url.startsWith('/') ? '' : '/'}${resData.url}?t=${Date.now()}`;
           setProfileImage(timestampedUrl);
           await saveProfileImage(timestampedUrl, empId ? String(empId) : undefined);
+        } else if (resData && resData.success === false) {
+          // Backend rejected the upload (e.g. face/validation error); restore previous remote URL if available
+          const fallbackUrl = empId ? `${Config.BASE_URL}/uploads/${empId}.jpg?t=${Date.now()}` : null;
+          setProfileImage(fallbackUrl);
+          if (fallbackUrl) {
+            await saveProfileImage(fallbackUrl, empId ? String(empId) : undefined);
+          }
         }
         return resData;
       }
@@ -242,9 +249,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const syncRemoteProfilePhoto = async (uri: string) => {
     if (uri && uri.trim().length > 0) {
-      setProfileImage(uri);
+      const incomingBase = uri.trim().split('?')[0];
+      const currentBase = profileImage ? profileImage.trim().split('?')[0] : '';
+      if (profileImage && currentBase === incomingBase && profileImage.includes('?t=')) {
+        return;
+      }
+      const cacheBusted =
+        uri.startsWith('http') && !uri.includes('?t=')
+          ? `${uri}${uri.includes('?') ? '&' : '?'}t=${Date.now()}`
+          : uri;
+      setProfileImage(cacheBusted);
       const empId = user?.employee_id || (user?.id ? String(user.id) : '') || user?.username;
-      await saveProfileImage(uri, empId ? String(empId) : undefined);
+      await saveProfileImage(cacheBusted, empId ? String(empId) : undefined);
     }
   };
 

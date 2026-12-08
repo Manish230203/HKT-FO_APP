@@ -28,6 +28,7 @@ import {
 } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as Haptics from 'expo-haptics';
+import { PhotoSourceModal } from '../../components/ui/PhotoSourceModal';
 import * as Location from 'expo-location';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
@@ -118,68 +119,64 @@ export default function CheckpointChecklistScreen() {
     }));
   };
 
+  const [photoTargetQId, setPhotoTargetQId] = useState<number | null>(null);
+
   const handlePickPhoto = async (qId: number) => {
-    Alert.alert(
-      t('attach_photo_title'),
-      t('choose_camera_gallery'),
-      [
-        {
-          text: t('camera_option'),
-          onPress: async () => {
-            const perm = await ImagePicker.requestCameraPermissionsAsync();
-            if (!perm.granted) {
-              Alert.alert(t('perm_required_title'), t('camera_perm_checkpoint_msg'));
-              return;
-            }
-            const res = await ImagePicker.launchCameraAsync({
-              mediaTypes: ['images'],
-              allowsEditing: true,
-              quality: 0.5,
-              base64: true,
-            });
-            if (!res.canceled && res.assets && res.assets[0]) {
-              const asset = res.assets[0];
-              setAnswers((prev) => ({
-                ...prev,
-                [qId]: {
-                  ...prev[qId],
-                  photoUri: asset.uri,
-                  photoBase64: asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : null,
-                },
-              }));
-            }
-          },
+    setPhotoTargetQId(qId);
+  };
+
+  const handlePickFromCamera = async (allowCrop: boolean) => {
+    if (photoTargetQId === null) return;
+    const qId = photoTargetQId;
+    const perm = await ImagePicker.requestCameraPermissionsAsync();
+    if (!perm.granted) {
+      Alert.alert(t('perm_required_title'), t('camera_perm_checkpoint_msg'));
+      return;
+    }
+    const res = await ImagePicker.launchCameraAsync({
+      mediaTypes: ['images'],
+      allowsEditing: allowCrop,
+      quality: 0.5,
+      base64: true,
+    });
+    if (!res.canceled && res.assets && res.assets[0]) {
+      const asset = res.assets[0];
+      setAnswers((prev) => ({
+        ...prev,
+        [qId]: {
+          ...prev[qId],
+          photoUri: asset.uri,
+          photoBase64: asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : null,
         },
-        {
-          text: t('gallery_option'),
-          onPress: async () => {
-            const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-            if (!perm.granted) {
-              Alert.alert(t('perm_required_title'), t('gallery_perm_checkpoint_msg'));
-              return;
-            }
-            const res = await ImagePicker.launchImageLibraryAsync({
-              mediaTypes: ['images'],
-              allowsEditing: true,
-              quality: 0.5,
-              base64: true,
-            });
-            if (!res.canceled && res.assets && res.assets[0]) {
-              const asset = res.assets[0];
-              setAnswers((prev) => ({
-                ...prev,
-                [qId]: {
-                  ...prev[qId],
-                  photoUri: asset.uri,
-                  photoBase64: asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : null,
-                },
-              }));
-            }
-          },
+      }));
+    }
+  };
+
+  const handlePickFromGallery = async (allowCrop: boolean) => {
+    if (photoTargetQId === null) return;
+    const qId = photoTargetQId;
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) {
+      Alert.alert(t('perm_required_title'), t('gallery_perm_checkpoint_msg'));
+      return;
+    }
+    const res = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: allowCrop,
+      quality: 0.5,
+      base64: true,
+    });
+    if (!res.canceled && res.assets && res.assets[0]) {
+      const asset = res.assets[0];
+      setAnswers((prev) => ({
+        ...prev,
+        [qId]: {
+          ...prev[qId],
+          photoUri: asset.uri,
+          photoBase64: asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : null,
         },
-        { text: t('cancel'), style: 'cancel' },
-      ]
-    );
+      }));
+    }
   };
 
   const handleRemovePhoto = (qId: number) => {
@@ -466,6 +463,15 @@ export default function CheckpointChecklistScreen() {
           </TouchableOpacity>
         </View>
       </KeyboardAvoidingView>
+
+      <PhotoSourceModal
+        visible={photoTargetQId !== null}
+        title={t('attach_photo_title')}
+        subtitle={t('choose_camera_gallery')}
+        onSelectCamera={handlePickFromCamera}
+        onSelectGallery={handlePickFromGallery}
+        onClose={() => setPhotoTargetQId(null)}
+      />
     </SafeAreaView>
   );
 }

@@ -319,7 +319,7 @@ def admin_login(data: dict, db: Session = Depends(get_patrol_db)):
     try:
         sql = text("""
             SELECT e.name, d.name as role_name, e.emp_code, e.oid, e.SITE as site_id, e.date_of_joining,
-                   e.active, e.app_registered, e.patrol_app_registered, e.date_of_leaving,
+                   e.active, e.app_registered, e.officer_app_registered, e.patrol_app_registered, e.date_of_leaving,
                    s.name as site_name, s.CLIENTT as client_id, cl.name as client_name,
                    e.BRANCH as branch_id, b.name as branch_name,
                    COALESCE(e.COMPANY, b.COMPANY, 1) as company_id,
@@ -351,7 +351,7 @@ def admin_login(data: dict, db: Session = Depends(get_patrol_db)):
         try:
             sql = text("""
                 SELECT e.name, d.name as role_name, e.emp_code, e.oid, e.SITE as site_id, e.date_of_joining,
-                       e.active, e.app_registered, e.patrol_app_registered, e.date_of_leaving,
+                       e.active, e.app_registered, e.officer_app_registered, e.patrol_app_registered, e.date_of_leaving,
                        s.name as site_name, s.CLIENTT as client_id, cl.name as client_name,
                        e.BRANCH as branch_id, b.name as branch_name,
                        COALESCE(e.COMPANY, b.COMPANY, 1) as company_id,
@@ -400,7 +400,7 @@ def admin_login(data: dict, db: Session = Depends(get_patrol_db)):
     if user.get("active") == 0 or user.get("active") is None or str(user.get("active")) == "0" or has_left:
         if has_left and user.get("active") != 0:
             try:
-                db.execute(text("UPDATE EMPLOYEE SET active = 0, app_registered = 0, patrol_app_registered = 0 WHERE oid = :oid"), {"oid": user["oid"]})
+                db.execute(text("UPDATE EMPLOYEE SET active = 0, app_registered = 0, officer_app_registered = 0, patrol_app_registered = 0 WHERE oid = :oid"), {"oid": user["oid"]})
                 db.commit()
             except Exception:
                 db.rollback()
@@ -424,12 +424,12 @@ def admin_login(data: dict, db: Session = Depends(get_patrol_db)):
         )
 
     # -------------------------------------------------------------
-    # Single Device Registration Policy
+    # Single Device Registration Policy (Field Officer App)
     # -------------------------------------------------------------
-    # Case B: app_registered = 1
-    # This means the employee has already registered the application previously.
-    app_reg_val = user.get("app_registered")
-    if app_reg_val == 1 or app_reg_val == "1" or app_reg_val is True:
+    # Case B: officer_app_registered = 1
+    # This means the officer has already registered the application previously.
+    officer_reg_val = user.get("officer_app_registered")
+    if officer_reg_val == 1 or officer_reg_val == "1" or officer_reg_val is True:
         # Immediately reject the login request.
         # Do not generate a JWT. Do not authenticate. Do not update database.
         raise HTTPException(
@@ -437,21 +437,21 @@ def admin_login(data: dict, db: Session = Depends(get_patrol_db)):
             detail="This account has already been registered on a device. Please contact your administrator."
         )
 
-    # Case A: app_registered = 0 (or None)
-    # This means the employee is logging into the application for the first time.
-    # 1. Update employee table and permanently set app_registered = 1
+    # Case A: officer_app_registered = 0 (or None)
+    # This means the officer is logging into the application for the first time.
+    # 1. Update employee table and permanently set officer_app_registered = 1
     try:
         update_sql = text("""
             UPDATE EMPLOYEE 
-            SET app_registered = 1 
+            SET officer_app_registered = 1 
             WHERE oid = :emp_oid
         """)
         db.execute(update_sql, {"emp_oid": user["oid"]})
         db.commit()
-        print(f"Single Device Registration: Employee {user['oid']} ({user.get('name')}) successfully activated device. app_registered set to 1.")
+        print(f"Single Device Registration: Officer {user['oid']} ({user.get('name')}) successfully activated device. officer_app_registered set to 1.")
     except Exception as reg_err:
         db.rollback()
-        print(f"Warning: Failed to update app_registered for employee {user['oid']}: {reg_err}")
+        print(f"Warning: Failed to update officer_app_registered for employee {user['oid']}: {reg_err}")
         raise HTTPException(
             status_code=500,
             detail="Registration failed due to a database transaction error. Please try again."
@@ -498,7 +498,7 @@ def get_current_admin(authorization: Optional[str] = Header(None), db: Session =
             if emp_id:
                 sql = text("""
                     SELECT e.name, d.name as role_name, e.emp_code, e.oid, e.SITE as site_id, e.date_of_joining,
-                           e.active, e.app_registered, e.patrol_app_registered, e.date_of_leaving,
+                           e.active, e.app_registered, e.officer_app_registered, e.patrol_app_registered, e.date_of_leaving,
                            s.name as site_name, s.CLIENTT as client_id, cl.name as client_name,
                            e.BRANCH as branch_id, b.name as branch_name,
                            COALESCE(e.COMPANY, b.COMPANY, 1) as company_id,
@@ -534,7 +534,7 @@ def get_current_admin(authorization: Optional[str] = Header(None), db: Session =
                     if emp["active"] == 0 or emp_has_left:
                         if emp_has_left and emp.get("active") != 0:
                             try:
-                                db.execute(text("UPDATE EMPLOYEE SET active = 0, app_registered = 0, patrol_app_registered = 0 WHERE oid = :oid"), {"oid": emp["oid"]})
+                                db.execute(text("UPDATE EMPLOYEE SET active = 0, app_registered = 0, officer_app_registered = 0, patrol_app_registered = 0 WHERE oid = :oid"), {"oid": emp["oid"]})
                                 db.commit()
                             except Exception:
                                 db.rollback()
@@ -542,8 +542,8 @@ def get_current_admin(authorization: Optional[str] = Header(None), db: Session =
                             status_code=401,
                             detail="Session invalidated: Employee account has been deactivated."
                         )
-                    # If administrator manually reset app_registered = 0, invalidate existing session
-                    if emp.get("app_registered") == 0:
+                    # If administrator manually reset officer_app_registered = 0, invalidate existing session
+                    if emp.get("officer_app_registered") == 0:
                         raise HTTPException(
                             status_code=401,
                             detail="Session invalidated: Device registration was reset by administrator."

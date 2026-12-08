@@ -25,6 +25,7 @@ import {
   ChevronRight,
 } from 'lucide-react-native';
 import { useTheme } from '../../context/ThemeContext';
+import { useLanguage } from '../../context/LanguageContext';
 import {
   getSiteManpowerDetails,
   SiteManpowerResponse,
@@ -48,6 +49,7 @@ export default function SiteManpowerScreen() {
   const initialClientName = params.clientName || 'Corporate Client';
 
   const { colors, isDark } = useTheme();
+  const { t } = useLanguage();
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -168,7 +170,7 @@ export default function SiteManpowerScreen() {
           <View style={styles.shiftSectionHeader}>
             <View style={styles.shiftTitleRow}>
               <Clock size={15} color="#00D2FF" style={{ marginRight: 6 }} />
-              <Text style={[styles.shiftSectionTitle, { color: colors.text }]}>Shift Roster</Text>
+              <Text style={[styles.shiftSectionTitle, { color: colors.text }]}>{t('shift_roster')}</Text>
             </View>
             <View style={[styles.shiftCountPill, { backgroundColor: isDark ? 'rgba(0, 210, 255, 0.1)' : '#E0F2FE', borderColor: isDark ? 'rgba(0, 210, 255, 0.28)' : '#BAE6FD' }]}>
               <Text style={[styles.shiftCountPillText, { color: isDark ? '#38BDF8' : '#0284C7' }]}>
@@ -275,13 +277,13 @@ export default function SiteManpowerScreen() {
         {loading ? (
           <View style={styles.loadingContainer}>
             <ActivityIndicator size="large" color="#00D2FF" />
-            <Text style={[styles.loadingText, { color: colors.textSecondary }]}>Fetching manpower counts...</Text>
+            <Text style={[styles.loadingText, { color: colors.textSecondary }]}>{t('fetching_manpower_counts')}</Text>
           </View>
         ) : (
           <>
             {/* DEPLOYMENT SUMMARY (2x2 GRID - Option B: Roster Deployed & Live Punches) */}
             <View style={styles.sectionHeaderBox}>
-              <Text style={[styles.sectionHeaderText, { color: colors.text }]}>Deployment Summary</Text>
+              <Text style={[styles.sectionHeaderText, { color: colors.text }]}>{t('deployment_summary')}</Text>
             </View>
 
             <View style={styles.kpiGrid}>
@@ -289,13 +291,13 @@ export default function SiteManpowerScreen() {
               <View style={styles.kpiRow}>
                 {/* Required Card */}
                 <View style={[styles.kpiCard, styles.kpiCardRequired, { backgroundColor: isDark ? '#0F1A36' : colors.card }]}>
-                  <Text style={[styles.kpiLabel, { color: colors.textSecondary }]}>Required</Text>
+                  <Text style={[styles.kpiLabel, { color: colors.textSecondary }]}>{t('required_label')}</Text>
                   <Text style={[styles.kpiValueWhite, { color: colors.text }]}>{kpi.required} Guards</Text>
                 </View>
 
                 {/* Deployed (Roster Strength) Card */}
                 <View style={[styles.kpiCard, styles.kpiCardDeployed, { backgroundColor: isDark ? '#0F1A36' : colors.card, borderColor: isDark ? 'rgba(59, 130, 246, 0.45)' : '#BFDBFE' }]}>
-                  <Text style={[styles.kpiLabel, { color: colors.textSecondary }]}>Deployed (Roster)</Text>
+                  <Text style={[styles.kpiLabel, { color: colors.textSecondary }]}>{t('deployed_roster')}</Text>
                   <Text style={[styles.kpiValueCyan, { color: isDark ? '#60A5FA' : '#2563EB' }]}>{kpi.deployed ?? kpi.present} Guards</Text>
                 </View>
               </View>
@@ -308,7 +310,7 @@ export default function SiteManpowerScreen() {
                   const isZero = liveCount === 0 && kpi.required > 0;
                   return (
                     <View style={[styles.kpiCard, isZero ? styles.kpiCardZero : styles.kpiCardPresent, { backgroundColor: isDark ? '#0F1A36' : colors.card }]}>
-                      <Text style={[styles.kpiLabel, { color: colors.textSecondary }]}>Live Present</Text>
+                      <Text style={[styles.kpiLabel, { color: colors.textSecondary }]}>{t('live_present')}</Text>
                       <Text style={isZero ? styles.kpiValueRed : styles.kpiValueGreen}>
                         {liveCount} Guards
                       </Text>
@@ -319,7 +321,7 @@ export default function SiteManpowerScreen() {
                 {/* Shortage Card with Attendance Percentage */}
                 <View style={[styles.kpiCard, kpi.shortage > 0 ? styles.kpiCardShortage : styles.kpiCardPresent, { backgroundColor: isDark ? '#0F1A36' : colors.card }]}>
                   <View style={styles.kpiHeaderRow}>
-                    <Text style={[styles.kpiLabel, { color: colors.textSecondary }]}>Shortage</Text>
+                    <Text style={[styles.kpiLabel, { color: colors.textSecondary }]}>{t('shortage')}</Text>
                     <View style={kpi.shortage > 0 ? styles.shortagePill : styles.optimalPill}>
                       <Text style={kpi.shortage > 0 ? styles.shortagePillText : styles.optimalPillText}>
                         {kpi.shortage > 0 ? `-${kpi.shortage}` : '0'}
@@ -333,7 +335,7 @@ export default function SiteManpowerScreen() {
 
             {/* DESIGNATION-WISE BREAKDOWN */}
             <View style={[styles.sectionHeaderBox, { marginTop: 22 }]}>
-              <Text style={[styles.sectionHeaderText, { color: colors.text }]}>Designation-wise Breakdown</Text>
+              <Text style={[styles.sectionHeaderText, { color: colors.text }]}>{t('designation_breakdown')}</Text>
             </View>
 
             {designations.length === 0 ? (
@@ -381,7 +383,7 @@ export default function SiteManpowerScreen() {
                         ) : (
                           <View style={[styles.optimalPillCompact, { backgroundColor: isDark ? 'rgba(34, 197, 94, 0.16)' : '#F0FDF4' }]}>
                             <CheckCircle2 color={isDark ? '#22C55E' : '#15803D'} size={12} style={{ marginRight: 3 }} />
-                            <Text style={[styles.optimalPillTextCompact, { color: isDark ? '#22C55E' : '#15803D' }]}>Optimal</Text>
+                            <Text style={[styles.optimalPillTextCompact, { color: isDark ? '#22C55E' : '#15803D' }]}>{t('optimal')}</Text>
                           </View>
                         )}
                       </View>
@@ -389,17 +391,17 @@ export default function SiteManpowerScreen() {
                       {/* Bottom Row: Compact Stat Chips (Req, Dep, Live) without percentage or borders */}
                       <View style={styles.statChipsRow}>
                         <View style={[styles.statChip, { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : '#F1F5F9' }]}>
-                          <Text style={[styles.statChipLabel, { color: colors.textSecondary }]}>Req</Text>
+                          <Text style={[styles.statChipLabel, { color: colors.textSecondary }]}>{t('req_short')}</Text>
                           <Text style={[styles.statChipVal, { color: colors.text }]}>{desig.required}</Text>
                         </View>
 
                         <View style={[styles.statChip, { backgroundColor: isDark ? 'rgba(59, 130, 246, 0.18)' : '#EFF6FF' }]}>
-                          <Text style={[styles.statChipLabel, { color: isDark ? '#60A5FA' : '#2563EB' }]}>Dep</Text>
+                          <Text style={[styles.statChipLabel, { color: isDark ? '#60A5FA' : '#2563EB' }]}>{t('dep_short')}</Text>
                           <Text style={[styles.statChipVal, { color: isDark ? '#60A5FA' : '#2563EB' }]}>{deployedCount}</Text>
                         </View>
 
                         <View style={[styles.statChip, { backgroundColor: liveCount > 0 ? (isDark ? 'rgba(34, 197, 94, 0.16)' : '#F0FDF4') : (isDark ? 'rgba(239, 68, 68, 0.16)' : '#FEF2F2') }]}>
-                          <Text style={[styles.statChipLabel, { color: liveCount > 0 ? (isDark ? '#22C55E' : '#15803D') : (isDark ? '#EF4444' : '#DC2626') }]}>Live</Text>
+                          <Text style={[styles.statChipLabel, { color: liveCount > 0 ? (isDark ? '#22C55E' : '#15803D') : (isDark ? '#EF4444' : '#DC2626') }]}>{t('live_short')}</Text>
                           <Text style={[styles.statChipVal, { color: liveCount > 0 ? (isDark ? '#22C55E' : '#15803D') : (isDark ? '#EF4444' : '#DC2626') }]}>{liveCount}</Text>
                         </View>
                       </View>

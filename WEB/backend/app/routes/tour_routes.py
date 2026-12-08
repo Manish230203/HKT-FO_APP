@@ -1331,6 +1331,11 @@ def sync_offline_tour(
             ).fetchone()
             branch_oid = boid_row[0] if boid_row else 1
 
+            cp_cnt_sync = db.execute(
+                text("SELECT COUNT(*) FROM FIELD_OFFICER_TOUR_CHECKPOINTS WHERE tour_oid = :toid AND is_active = 1"),
+                {"toid": payload.tour_oid}
+            ).scalar() or len(payload.checkpoints) or 1
+
             db.execute(text("""
                 INSERT INTO FIELD_OFFICER_TOUR_VISITS (
                     visit_uid, tour_oid, branch_oid, officer_oid, is_planned_visit,
@@ -1349,7 +1354,7 @@ def sync_offline_tour(
                 "soid": payload.site_oid,
                 "coid": payload.custom_visit_oid,
                 "snap": json.dumps(payload.checkpoints),
-                "tcount": len(payload.checkpoints),
+                "tcount": cp_cnt_sync,
                 "vcount": verified_cp_cnt,
             })
         db.commit()
@@ -1409,13 +1414,19 @@ def complete_tour_visit(
 
         if existing_tv:
             effective_tv_oid = existing_tv[0]
+            cp_cnt_existing = db.execute(
+                text("SELECT COUNT(*) FROM FIELD_OFFICER_TOUR_CHECKPOINTS WHERE tour_oid = :toid AND is_active = 1"),
+                {"toid": data.tour_oid}
+            ).scalar()
             db.execute(
                 text("""
                     UPDATE FIELD_OFFICER_TOUR_VISITS 
                     SET status = :status,
                         completed_at = CASE WHEN :status = 'COMPLETED' THEN NOW() ELSE completed_at END,
                         completion_latitude = :clat, completion_longitude = :clng,
-                        summary_notes = :notes
+                        summary_notes = :notes,
+                        total_checkpoints_count = COALESCE(NULLIF(:tcount, 0), total_checkpoints_count),
+                        verified_checkpoints_count = CASE WHEN :vcount > 0 THEN :vcount ELSE verified_checkpoints_count END
                     WHERE oid = :oid
                 """),
                 {
@@ -1423,7 +1434,9 @@ def complete_tour_visit(
                     "oid": effective_tv_oid,
                     "clat": data.end_latitude,
                     "clng": data.end_longitude,
-                    "notes": initial_notes
+                    "notes": initial_notes,
+                    "tcount": cp_cnt_existing or 0,
+                    "vcount": 0 if is_empty_checkout else len(data.checkpoints or {}),
                 }
             )
             db.commit()
