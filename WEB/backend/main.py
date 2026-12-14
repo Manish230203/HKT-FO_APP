@@ -10,6 +10,7 @@ from app.routes.gps import router as gps_router
 from app.routes.patrol_routes import router as patrol_router
 from app.routes.admin_routes import router as admin_router
 from app.routes.tour_routes import router as tour_router
+from app.routes.guard_request_routes import router as guard_request_router
 from app.database import engine, Base
 from app.models import patrol_models
 import uvicorn
@@ -118,6 +119,7 @@ app.include_router(gps_router, prefix="/api")
 app.include_router(patrol_router, prefix="/api")
 app.include_router(admin_router, prefix="/api")
 app.include_router(tour_router, prefix="/api")
+app.include_router(guard_request_router, prefix="/api")
 
 # Support root-level legacy endpoints
 app.include_router(officer_router)

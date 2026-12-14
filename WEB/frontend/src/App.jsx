@@ -26,6 +26,7 @@ import MySites from "./pages/MySites";
 import SiteChecklists from "./pages/SiteChecklists";
 
 import GuardAttendance from "./pages/attendance/GuardAttendance";
+import GuardRequests from "./pages/attendance/GuardRequests";
 import RegularizationHistory from "./pages/attendance/RegularizationHistory";
 
 import Login from "./pages/Login";
@@ -298,6 +299,10 @@ const App = () => {
                       <Route
                         path="/attendance/guard-attendance"
                         element={<GuardAttendance />}
+                      />
+                      <Route
+                        path="/attendance/guard-requests"
+                        element={<GuardRequests />}
                       />
                       <Route
                         path="/attendance/regularize-history"

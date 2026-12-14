@@ -23,6 +23,7 @@ import { useRouter, useFocusEffect } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Location from 'expo-location';
 import ActiveSessionTimer from '../../components/ActiveSessionTimer';
+import { getPendingGuardRequestsCount } from '../../services/guardRequestService';
 import {
   Search,
   Fingerprint,
@@ -75,6 +76,16 @@ export default function DashboardScreen() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [imageLoadFailed, setImageLoadFailed] = useState<boolean>(false);
+  const [pendingRequestsCount, setPendingRequestsCount] = useState<number>(0);
+
+  const fetchPendingGuardCount = useCallback(async () => {
+    try {
+      const cnt = await getPendingGuardRequestsCount();
+      setPendingRequestsCount(cnt);
+    } catch {
+      // Non-blocking badge fetch
+    }
+  }, []);
 
   // Compute resolved profile photo URI with remote fallback
   const resolvedProfileUri = useMemo(() => {
@@ -570,7 +581,8 @@ export default function DashboardScreen() {
       updateGreeting();
       setImageLoadFailed(false);
       fetchDashboardData(false);
-    }, [])
+      fetchPendingGuardCount();
+    }, [fetchPendingGuardCount])
   );
 
   // Synchronize Active Session state whenever server todayRecord or logs update
@@ -600,11 +612,16 @@ export default function DashboardScreen() {
       // 1. Sync Attendance & Punch Record Session state
       await syncAttendanceStatus();
 
-      // 2. Fetch Sites and Planned Visits in parallel to minimize latency
-      const [sitesRes, plannedRes] = await Promise.allSettled([
+      // 2. Fetch Sites, Planned Visits, and Pending Guard Requests count in parallel
+      const [sitesRes, plannedRes, reqCountRes] = await Promise.allSettled([
         getSites(empOidVal),
         getPlannedVisits(empOidVal),
+        getPendingGuardRequestsCount(),
       ]);
+
+      if (reqCountRes.status === 'fulfilled') {
+        setPendingRequestsCount(reqCountRes.value);
+      }
 
       if (sitesRes.status === 'fulfilled' && sitesRes.value) {
         const siteList = sitesRes.value;
@@ -983,8 +1000,41 @@ export default function DashboardScreen() {
               <Text style={[styles.gridItemLabel, { color: colors.text }]}>{t('deployment') || 'Deployment'}</Text>
             </TouchableOpacity>
 
-            {/* Empty Slots for Left-Aligned 3-Column Grid */}
-            <View style={styles.gridItem} />
+            {/* New Guard Requests Card */}
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => router.push('/guard-requests')}
+              style={styles.gridItem}
+            >
+              <View style={[styles.gridIconCircle, { backgroundColor: colors.gridIconBg, borderColor: colors.gridIconBorder, position: 'relative' }]}>
+                <UserPlus color="#F59E0B" size={26} />
+                {pendingRequestsCount > 0 && (
+                  <View
+                    style={{
+                      position: 'absolute',
+                      top: -5,
+                      right: -5,
+                      minWidth: 20,
+                      height: 20,
+                      borderRadius: 10,
+                      backgroundColor: '#EF4444',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      paddingHorizontal: 5,
+                      borderWidth: 2,
+                      borderColor: colors.card,
+                    }}
+                  >
+                    <Text style={{ color: '#FFFFFF', fontSize: 10, fontWeight: '800' }}>
+                      {pendingRequestsCount > 99 ? '99+' : pendingRequestsCount}
+                    </Text>
+                  </View>
+                )}
+              </View>
+              <Text style={[styles.gridItemLabel, { color: colors.text }]}>{t('new_requests')}</Text>
+            </TouchableOpacity>
+
+            {/* Empty Slot for Left-Aligned 3-Column Grid */}
             <View style={styles.gridItem} />
           </View>
         </View>

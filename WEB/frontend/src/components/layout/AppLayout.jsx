@@ -14,6 +14,7 @@ import {
   BookOpen,
   MapPin,
   User,
+  UserPlus,
   LogOut,
   CalendarDays,
   PanelLeft,
@@ -154,6 +155,7 @@ export function AppLayout({ children }) {
     setIsOpen: setAttendanceOpen,
     items: [
       { name: "Guard Attendance", href: "/attendance/guard-attendance", icon: User },
+      { name: "Guard Requests", href: "/attendance/guard-requests", icon: UserPlus },
       { name: "Regularize History", href: "/attendance/regularize-history", icon: FileText },
     ],
   };

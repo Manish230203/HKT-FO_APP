@@ -148,6 +148,14 @@ function ThemedNavigation() {
                 name="guard-attendance/[siteId]"
                 options={{ headerShown: false, gestureEnabled: true, fullScreenGestureEnabled: true }}
               />
+              <Stack.Screen
+                name="guard-requests/index"
+                options={{ headerShown: false, gestureEnabled: true, fullScreenGestureEnabled: true }}
+              />
+              <Stack.Screen
+                name="guard-requests/[oid]"
+                options={{ headerShown: false, gestureEnabled: true, fullScreenGestureEnabled: true }}
+              />
             </Stack>
 
     </LocationGuard>
