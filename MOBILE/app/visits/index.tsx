@@ -718,11 +718,24 @@ export default function VisitsScreen() {
     }
   };
 
+  const formatSessionTimeOrNow = (rawTime?: string | null): string => {
+    if (rawTime) {
+      const normalized = typeof rawTime === 'string' && rawTime.includes(' ') && !rawTime.includes('T')
+        ? rawTime.replace(' ', 'T')
+        : rawTime;
+      const parsed = new Date(normalized);
+      if (!isNaN(parsed.getTime())) {
+        return parsed.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+      }
+    }
+    return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+  };
+
   const handleSubmitReportNav = (pv: PlannedVisit) => {
     const isCustom = !!(pv.isCustomVisit || pv.is_custom || pv.customVisitId || pv.custom_visit_id || pv.clientId === 'OTHER' || pv.siteId === 0 || pv.siteId === '0' || !pv.siteId);
     const customVisitId = pv.customVisitId || pv.custom_visit_id || (isCustom ? pv.id : '');
-    const activeData = activeCheckIns[pv.id];
-    const cIn = activeData?.checkInTime || (activeBackendSession && activeBackendSession.start_time ? new Date(activeBackendSession.start_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) : '09:00');
+    const activeData = activeCheckIns[String(pv.id)] || activeCheckIns[pv.id] || (customVisitId ? activeCheckIns[String(customVisitId)] : undefined);
+    const cIn = activeData?.checkInTime || formatSessionTimeOrNow(activeBackendSession?.start_time);
     const sName = pv.siteName || pv.site_name || pv.customSiteName || '';
     const cName = pv.clientName || pv.client_name || pv.customClientName || '';
 
@@ -876,7 +889,8 @@ export default function VisitsScreen() {
       return Number(pv.siteId) === Number(activeBackendSession.site_id);
     });
 
-    const cIn = activeBackendSession.start_time ? new Date(activeBackendSession.start_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) : '09:00';
+    const matchingCheckIn = matchingPv ? (activeCheckIns[String(matchingPv.id)] || activeCheckIns[matchingPv.id]) : undefined;
+    const cIn = matchingCheckIn?.checkInTime || formatSessionTimeOrNow(activeBackendSession.start_time);
     const isCustom = !!(activeBackendSession.custom_visit_id || matchingPv?.isCustomVisit || matchingPv?.is_custom);
     const sName = activeBackendSession.site_name || matchingPv?.siteName || matchingPv?.site_name || matchingPv?.customSiteName || '';
     const cName = matchingPv?.clientName || matchingPv?.client_name || matchingPv?.customClientName || '';
@@ -1063,14 +1077,20 @@ export default function VisitsScreen() {
         getPatrolTourReports(empOidVal).catch(() => []),
       ]);
 
+      const seenTourReportNos = new Set<string>();
+
       (tourReps || []).forEach((r: any, idx: number) => {
         const rawOid = String(r.id || r.oid || idx);
         const itemKey = rawOid.startsWith('tour_') ? rawOid : `tour_${rawOid}`;
+        const repNo = r.report_id || r.reportNo || `TOUR-${rawOid}`;
         if (!seenIds.has(itemKey)) {
           seenIds.add(itemKey);
+          if (repNo) {
+            seenTourReportNos.add(String(repNo).trim().toLowerCase());
+          }
           compiled.push({
             id: itemKey,
-            reportNo: r.report_id || r.reportNo || `TOUR-${rawOid}`,
+            reportNo: repNo,
             clientName: r.client_name || r.clientName || 'ADIENT INDIA PVT LTD',
             siteName: r.site_name || r.unit || 'ADIENT - PIMPRI',
             visitType: 'Patrolling Tour',
@@ -1089,11 +1109,16 @@ export default function VisitsScreen() {
       (dayReps || []).forEach((r: any, idx: number) => {
         const rawOid = String(r.id || r.oid || idx);
         const itemKey = rawOid.startsWith('day_') ? rawOid : `day_${rawOid}`;
+        const repNo = r.reportNo || r.report_id || `DVR-${rawOid}`;
+        const normRepNo = String(repNo).trim().toLowerCase();
+        if (seenTourReportNos.has(normRepNo)) {
+          return;
+        }
         if (!seenIds.has(itemKey)) {
           seenIds.add(itemKey);
           compiled.push({
             id: itemKey,
-            reportNo: r.reportNo || r.report_id || `DVR-${rawOid}`,
+            reportNo: repNo,
             clientName: r.client_name || r.clientName || r.company || 'ADIENT INDIA PVT LTD',
             siteName: r.site_name || r.unit || 'ADIENT - PIMPRI',
             visitType: (r.visit_type === 'Dynamic Tour' || String(r.reportNo || r.report_id || '').startsWith('TOUR-')) ? 'Patrolling Tour' : 'Day Visit',
@@ -1137,11 +1162,16 @@ export default function VisitsScreen() {
       (genReps || []).forEach((r: any, idx: number) => {
         const rawOid = String(r.id || r.oid || idx);
         const itemKey = rawOid.startsWith('gen_') ? rawOid : `gen_${rawOid}`;
+        const repNo = r.report_id || r.report_no || r.reportNo || `GVR-${rawOid}`;
+        const normRepNo = String(repNo).trim().toLowerCase();
+        if (seenTourReportNos.has(normRepNo)) {
+          return;
+        }
         if (!seenIds.has(itemKey)) {
           seenIds.add(itemKey);
           compiled.push({
             id: itemKey,
-            reportNo: r.report_id || r.report_no || r.reportNo || `GVR-${rawOid}`,
+            reportNo: repNo,
             clientName: r.client_name || r.clientName || 'ADIENT INDIA PVT LTD',
             siteName: r.site_name || r.siteName || 'ADIENT - PIMPRI',
             visitType: (r.visit_type === 'Dynamic Tour' || String(r.report_id || r.report_no || r.reportNo || '').startsWith('TOUR-'))
@@ -1326,15 +1356,15 @@ export default function VisitsScreen() {
               </Text>
             </View>
             <View style={styles.activeSessionButtonsCol}>
-              <TouchableOpacity
-                style={[styles.activeSessionActionBtn, { backgroundColor: isTopReportSubmitted ? '#10B981' : '#3B82F6' }]}
-                onPress={handleTopFillReport}
-              >
-                <FileText color="#FFFFFF" size={13} style={{ marginRight: 4 }} />
-                <Text style={styles.activeSessionActionBtnText}>
-                  {isTopReportSubmitted ? 'Fill Report (Done)' : 'Fill Report'}
-                </Text>
-              </TouchableOpacity>
+              {!isTopReportSubmitted && (
+                <TouchableOpacity
+                  style={[styles.activeSessionActionBtn, { backgroundColor: '#3B82F6' }]}
+                  onPress={handleTopFillReport}
+                >
+                  <FileText color="#FFFFFF" size={13} style={{ marginRight: 4 }} />
+                  <Text style={styles.activeSessionActionBtnText}>Fill Report</Text>
+                </TouchableOpacity>
+              )}
               <TouchableOpacity
                 style={[styles.activeSessionActionBtn, { backgroundColor: '#EF4444' }]}
                 onPress={handleTopCheckOutOnly}
@@ -1433,7 +1463,7 @@ export default function VisitsScreen() {
                   (!customVisitId && pv.siteId && activeBackendSession.site_id && Number(activeBackendSession.site_id) === Number(pv.siteId))
                 );
 
-                const activeData = activeCheckIns[String(pv.id)] || (isSessionMatching ? { checkInTime: activeBackendSession.start_time ? new Date(activeBackendSession.start_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) : '09:00', date: '', siteId: pv.siteId, customVisitId: customVisitId, reportSubmitted: isReportSubmitted } : null);
+                const activeData = activeCheckIns[String(pv.id)] || (isSessionMatching ? { checkInTime: formatSessionTimeOrNow(activeBackendSession.start_time), date: '', siteId: pv.siteId, customVisitId: customVisitId, reportSubmitted: isReportSubmitted } : null);
                 const isCheckedIn = !!activeData || isSessionMatching;
 
                 return (
@@ -1513,14 +1543,16 @@ export default function VisitsScreen() {
 
                       {isCheckedIn ? (
                         <View style={styles.checkedInButtonsCol}>
-                          <TouchableOpacity
-                            activeOpacity={0.85}
-                            style={[styles.startBtn, { backgroundColor: isReportSubmitted ? '#10B981' : '#3B82F6' }]}
-                            onPress={() => handleSubmitReportNav(pv)}
-                          >
-                            <FileText color="#FFFFFF" size={13} style={{ marginRight: 4 }} />
-                            <Text style={styles.startBtnText}>{isReportSubmitted ? 'Fill Report (Done)' : 'Fill Report'}</Text>
-                          </TouchableOpacity>
+                          {!isReportSubmitted && (
+                            <TouchableOpacity
+                              activeOpacity={0.85}
+                              style={[styles.startBtn, { backgroundColor: '#3B82F6' }]}
+                              onPress={() => handleSubmitReportNav(pv)}
+                            >
+                              <FileText color="#FFFFFF" size={13} style={{ marginRight: 4 }} />
+                              <Text style={styles.startBtnText}>Fill Report</Text>
+                            </TouchableOpacity>
+                          )}
                           <TouchableOpacity
                             activeOpacity={0.85}
                             style={[styles.startBtn, { backgroundColor: '#EF4444' }]}
@@ -2039,7 +2071,7 @@ export default function VisitsScreen() {
                     <View style={styles.bannerDateRow}>
                       <ClockIcon color="#94A3B8" size={13} style={{ marginRight: 4 }} />
                       <Text style={styles.bannerDateText}>
-                        DATE : {selectedReport?.date} | {selectedReport?.rawReport?.['check-in_time'] || selectedReport?.rawReport?.start_time || selectedReport?.rawReport?.startTime || '09:00'} - {selectedReport?.rawReport?.['check-out_time'] || selectedReport?.rawReport?.end_time || selectedReport?.rawReport?.endTime || '17:00'}
+                        DATE : {selectedReport?.date} | {selectedReport?.rawReport?.['check-in_time'] || selectedReport?.rawReport?.start_time || selectedReport?.rawReport?.startTime || '—'} - {selectedReport?.rawReport?.['check-out_time'] || selectedReport?.rawReport?.end_time || selectedReport?.rawReport?.endTime || '—'}
                       </Text>
                     </View>
                   </View>

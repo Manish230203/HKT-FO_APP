@@ -4880,7 +4880,7 @@ def save_general_visit(payload: Dict[str, Any], authorization: Optional[str] = H
 
 
 
-        if not start_t or not end_t:
+        if not start_t or start_t == "09:00" or not end_t:
 
             try:
 
@@ -4930,7 +4930,7 @@ def save_general_visit(payload: Dict[str, Any], authorization: Optional[str] = H
 
                 if sess_row:
 
-                    if not start_t and sess_row.get("check_in_time"):
+                    if (not start_t or start_t == "09:00") and sess_row.get("check_in_time"):
 
                         start_t = sess_row["check_in_time"].strftime("%H:%M") if hasattr(sess_row["check_in_time"], "strftime") else str(sess_row["check_in_time"])[11:16]
 

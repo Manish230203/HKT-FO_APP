@@ -982,7 +982,7 @@ export default function DashboardScreen() {
 
         {/* 6. GUARD ATTENDANCE SECTION */}
         <View style={[styles.standardCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <Text style={[styles.sectionTitle, { color: colors.primary }]}>{(t('guard_attendance') || 'GUARD ATTENDANCE').toUpperCase()}</Text>
+          <Text style={[styles.sectionTitle, { color: colors.primary }]}>{(t('guard_management') || 'GUARD MANAGEMENT').toUpperCase()}</Text>
 
           <View style={styles.gridItemsRow}>
             {/* Guard Attendance Card */}
